@@ -160,6 +160,18 @@ async fn main() -> anyhow::Result<()> {
                 "output": output,
                 "isError": is_error,
             })),
+            SparkyEvent::UsageUpdate {
+                prompt_tokens,
+                completion_tokens,
+                total_tokens,
+                cumulative_total_tokens,
+            } => write_json_line(serde_json::json!({
+                "type": "usage",
+                "promptTokens": prompt_tokens,
+                "completionTokens": completion_tokens,
+                "totalTokens": total_tokens,
+                "cumulativeTotalTokens": cumulative_total_tokens,
+            })),
             _ => {}
         });
     } else if !cli.json {

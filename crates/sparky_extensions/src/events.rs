@@ -21,6 +21,12 @@ pub enum SparkyEvent {
     TurnEnd {
         turn_index: usize,
     },
+    UsageUpdate {
+        prompt_tokens: u32,
+        completion_tokens: u32,
+        total_tokens: u32,
+        cumulative_total_tokens: u64,
+    },
     ToolExecutionStart {
         tool_call_id: String,
         tool_name: String,

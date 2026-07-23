@@ -103,7 +103,8 @@ impl LlmProvider for OpenAiProvider {
         let mut body = json!({
             "model": options.model,
             "messages": formatted,
-            "stream": true
+            "stream": true,
+            "stream_options": { "include_usage": true }
         });
 
         if let Some(temp) = options.temperature {

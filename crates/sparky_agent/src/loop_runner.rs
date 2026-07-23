@@ -1,5 +1,7 @@
 use futures::{future::join_all, StreamExt};
-use sparky_ai::{AssistantMessageEvent, CompletionOptions, LlmProvider, Message, ToolCall};
+use sparky_ai::{
+    AssistantMessageEvent, CompletionOptions, LlmProvider, Message, ToolCall, UsageStats,
+};
 use sparky_compaction::CompactionEngine;
 use sparky_config::{max_output_tokens_for_model, DEFAULT_MAX_TURNS};
 use sparky_extensions::{EventBus, SparkyEvent};
@@ -492,6 +494,11 @@ impl AgentLoop {
         let mut turn_count = 0;
         let mut completed_naturally = false;
         let mut final_response = String::new();
+        let mut cumulative_usage = UsageStats {
+            prompt_tokens: 0,
+            completion_tokens: 0,
+            total_tokens: 0,
+        };
 
         while turn_count < self.options.max_turns {
             turn_count += 1;
@@ -549,8 +556,11 @@ impl AgentLoop {
                         }
                     }
                     AssistantMessageEvent::Error(message) => anyhow::bail!(message),
+                    AssistantMessageEvent::Done { usage: Some(usage) } => {
+                        self.record_usage(&mut cumulative_usage, &usage);
+                    }
                     AssistantMessageEvent::ThinkingDelta(_)
-                    | AssistantMessageEvent::Done { .. } => {}
+                    | AssistantMessageEvent::Done { usage: None } => {}
                 }
             }
 
@@ -694,9 +704,12 @@ impl AgentLoop {
                 match event {
                     AssistantMessageEvent::TextDelta(delta) => closing_response.push_str(&delta),
                     AssistantMessageEvent::Error(message) => anyhow::bail!(message),
+                    AssistantMessageEvent::Done { usage: Some(usage) } => {
+                        self.record_usage(&mut cumulative_usage, &usage);
+                    }
                     AssistantMessageEvent::ThinkingDelta(_)
                     | AssistantMessageEvent::ToolCallDelta { .. }
-                    | AssistantMessageEvent::Done { .. } => {}
+                    | AssistantMessageEvent::Done { usage: None } => {}
                 }
             }
             if closing_response.trim().is_empty() {
@@ -723,6 +736,20 @@ impl AgentLoop {
     ) -> anyhow::Result<()> {
         let result = self.execute_tool_call_result(tool_call).await;
         self.append_tool_result(tool_call, result, session).await
+    }
+
+    fn record_usage(&self, cumulative: &mut UsageStats, usage: &UsageStats) {
+        cumulative.prompt_tokens = cumulative.prompt_tokens.saturating_add(usage.prompt_tokens);
+        cumulative.completion_tokens = cumulative
+            .completion_tokens
+            .saturating_add(usage.completion_tokens);
+        cumulative.total_tokens = cumulative.total_tokens.saturating_add(usage.total_tokens);
+        self.event_bus.emit(&SparkyEvent::UsageUpdate {
+            prompt_tokens: usage.prompt_tokens,
+            completion_tokens: usage.completion_tokens,
+            total_tokens: usage.total_tokens,
+            cumulative_total_tokens: cumulative.total_tokens as u64,
+        });
     }
 
     fn execution_mode(&self, tool_call: &ToolCall) -> ToolExecutionMode {

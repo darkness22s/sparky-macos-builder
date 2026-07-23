@@ -1,5 +1,5 @@
 use crate::provider::EventStream;
-use crate::types::AssistantMessageEvent;
+use crate::types::{AssistantMessageEvent, UsageStats};
 use futures::StreamExt;
 use reqwest::Response;
 use serde_json::Value;
@@ -8,6 +8,48 @@ use tokio_stream::wrappers::UnboundedReceiverStream;
 #[derive(Default)]
 struct SseDecoder {
     buffer: String,
+}
+
+fn token_count(value: &Value, field: &str) -> u32 {
+    value[field].as_u64().unwrap_or(0).min(u32::MAX as u64) as u32
+}
+
+fn openai_usage(value: &Value) -> Option<UsageStats> {
+    let usage = value.get("usage")?;
+    if usage.is_null() {
+        return None;
+    }
+    Some(UsageStats {
+        prompt_tokens: token_count(usage, "prompt_tokens"),
+        completion_tokens: token_count(usage, "completion_tokens"),
+        total_tokens: token_count(usage, "total_tokens"),
+    })
+}
+
+fn anthropic_usage(value: &Value, previous: Option<&UsageStats>) -> Option<UsageStats> {
+    let usage = match value["type"].as_str() {
+        Some("message_start") => value["message"].get("usage")?,
+        Some("message_delta") => value.get("usage")?,
+        _ => return previous.cloned(),
+    };
+    let prompt_tokens = token_count(usage, "input_tokens")
+        .max(previous.map(|stats| stats.prompt_tokens).unwrap_or(0));
+    let completion_tokens = token_count(usage, "output_tokens")
+        .max(previous.map(|stats| stats.completion_tokens).unwrap_or(0));
+    Some(UsageStats {
+        prompt_tokens,
+        completion_tokens,
+        total_tokens: prompt_tokens.saturating_add(completion_tokens),
+    })
+}
+
+fn gemini_usage(value: &Value) -> Option<UsageStats> {
+    let usage = value.get("usageMetadata")?;
+    Some(UsageStats {
+        prompt_tokens: token_count(usage, "promptTokenCount"),
+        completion_tokens: token_count(usage, "candidatesTokenCount"),
+        total_tokens: token_count(usage, "totalTokenCount"),
+    })
 }
 
 impl SseDecoder {
@@ -34,6 +76,7 @@ pub(crate) fn openai(response: Response) -> EventStream {
     tokio::spawn(async move {
         let mut decoder = SseDecoder::default();
         let mut tool_calls: Vec<(String, String)> = Vec::new();
+        let mut usage = None;
         while let Some(chunk) = byte_stream.next().await {
             let bytes = match chunk {
                 Ok(bytes) => bytes,
@@ -45,13 +88,16 @@ pub(crate) fn openai(response: Response) -> EventStream {
 
             for data in decoder.push(&bytes) {
                 if data == "[DONE]" {
-                    let _ = tx.send(AssistantMessageEvent::Done { usage: None });
+                    let _ = tx.send(AssistantMessageEvent::Done { usage });
                     return;
                 }
                 let Ok(value) = serde_json::from_str::<Value>(&data) else {
                     continue;
                 };
                 let delta = &value["choices"][0]["delta"];
+                if let Some(parsed_usage) = openai_usage(&value) {
+                    usage = Some(parsed_usage);
+                }
                 if let Some(text) = delta["content"].as_str() {
                     let _ = tx.send(AssistantMessageEvent::TextDelta(text.to_string()));
                 }
@@ -79,7 +125,7 @@ pub(crate) fn openai(response: Response) -> EventStream {
                 }
             }
         }
-        let _ = tx.send(AssistantMessageEvent::Done { usage: None });
+        let _ = tx.send(AssistantMessageEvent::Done { usage });
     });
 
     Box::pin(UnboundedReceiverStream::new(rx))
@@ -92,6 +138,7 @@ pub(crate) fn anthropic(response: Response) -> EventStream {
     tokio::spawn(async move {
         let mut decoder = SseDecoder::default();
         let mut tool_blocks: Vec<(String, String)> = Vec::new();
+        let mut usage = None;
         while let Some(chunk) = byte_stream.next().await {
             let bytes = match chunk {
                 Ok(bytes) => bytes,
@@ -105,6 +152,7 @@ pub(crate) fn anthropic(response: Response) -> EventStream {
                 let Ok(value) = serde_json::from_str::<Value>(&data) else {
                     continue;
                 };
+                usage = anthropic_usage(&value, usage.as_ref());
                 match value["type"].as_str().unwrap_or("") {
                     "content_block_start" if value["content_block"]["type"] == "tool_use" => {
                         let index = value["index"].as_u64().unwrap_or(0) as usize;
@@ -147,7 +195,7 @@ pub(crate) fn anthropic(response: Response) -> EventStream {
                         }
                     }
                     "message_stop" => {
-                        let _ = tx.send(AssistantMessageEvent::Done { usage: None });
+                        let _ = tx.send(AssistantMessageEvent::Done { usage });
                         return;
                     }
                     "error" => {
@@ -162,7 +210,7 @@ pub(crate) fn anthropic(response: Response) -> EventStream {
                 }
             }
         }
-        let _ = tx.send(AssistantMessageEvent::Done { usage: None });
+        let _ = tx.send(AssistantMessageEvent::Done { usage });
     });
 
     Box::pin(UnboundedReceiverStream::new(rx))
@@ -174,6 +222,7 @@ pub(crate) fn gemini(response: Response) -> EventStream {
 
     tokio::spawn(async move {
         let mut decoder = SseDecoder::default();
+        let mut usage = None;
         while let Some(chunk) = byte_stream.next().await {
             let bytes = match chunk {
                 Ok(bytes) => bytes,
@@ -187,6 +236,9 @@ pub(crate) fn gemini(response: Response) -> EventStream {
                 let Ok(value) = serde_json::from_str::<Value>(&data) else {
                     continue;
                 };
+                if let Some(parsed_usage) = gemini_usage(&value) {
+                    usage = Some(parsed_usage);
+                }
                 if let Some(parts) = value["candidates"][0]["content"]["parts"].as_array() {
                     for part in parts {
                         if let Some(text) = part["text"].as_str() {
@@ -211,12 +263,12 @@ pub(crate) fn gemini(response: Response) -> EventStream {
                     }
                 }
                 if value["candidates"][0]["finishReason"].is_string() {
-                    let _ = tx.send(AssistantMessageEvent::Done { usage: None });
+                    let _ = tx.send(AssistantMessageEvent::Done { usage });
                     return;
                 }
             }
         }
-        let _ = tx.send(AssistantMessageEvent::Done { usage: None });
+        let _ = tx.send(AssistantMessageEvent::Done { usage });
     });
 
     Box::pin(UnboundedReceiverStream::new(rx))
@@ -233,6 +285,49 @@ mod tests {
         assert_eq!(
             decoder.push(b"1}\n\ndata: [DONE]\n"),
             vec!["{\"part\":1}", "[DONE]"]
+        );
+    }
+
+    #[test]
+    fn parses_usage_for_each_provider_shape() {
+        assert_eq!(
+            openai_usage(&serde_json::json!({
+                "usage": { "prompt_tokens": 10, "completion_tokens": 3, "total_tokens": 13 }
+            }))
+            .unwrap()
+            .total_tokens,
+            13
+        );
+
+        let anthropic = anthropic_usage(
+            &serde_json::json!({
+                "type": "message_start",
+                "message": { "usage": { "input_tokens": 20, "output_tokens": 1 } }
+            }),
+            None,
+        )
+        .unwrap();
+        let anthropic = anthropic_usage(
+            &serde_json::json!({
+                "type": "message_delta",
+                "usage": { "output_tokens": 5 }
+            }),
+            Some(&anthropic),
+        )
+        .unwrap();
+        assert_eq!(anthropic.total_tokens, 25);
+
+        assert_eq!(
+            gemini_usage(&serde_json::json!({
+                "usageMetadata": {
+                    "promptTokenCount": 30,
+                    "candidatesTokenCount": 7,
+                    "totalTokenCount": 37
+                }
+            }))
+            .unwrap()
+            .total_tokens,
+            37
         );
     }
 }
