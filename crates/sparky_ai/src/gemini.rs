@@ -19,6 +19,14 @@ impl GeminiProvider {
             client: Client::new(),
         }
     }
+
+    fn validate_api_key(&self) -> anyhow::Result<()> {
+        anyhow::ensure!(
+            !self.api_key.trim().is_empty(),
+            "ERROR: GEMINI_API_KEY environment variable is not set. Set it before running sparky."
+        );
+        Ok(())
+    }
 }
 
 #[async_trait]
@@ -32,6 +40,7 @@ impl LlmProvider for GeminiProvider {
         messages: &[Message],
         options: &CompletionOptions,
     ) -> anyhow::Result<Message> {
+        self.validate_api_key()?;
         let (system_instruction, contents) = gemini_messages(messages);
 
         let mut body = json!({
@@ -55,8 +64,14 @@ impl LlmProvider for GeminiProvider {
         })
         .await?;
         if !resp.status().is_success() {
+            let status = resp.status();
             let err = resp.text().await?;
-            anyhow::bail!("Gemini API error: {}", err);
+            let hint = if matches!(status.as_u16(), 401 | 403) {
+                " Check that GEMINI_API_KEY is valid and authorized for this model."
+            } else {
+                ""
+            };
+            anyhow::bail!("Gemini API error (HTTP {}): {}{}", status, err, hint);
         }
 
         let val: Value = resp.json().await?;
@@ -104,6 +119,7 @@ impl LlmProvider for GeminiProvider {
         messages: &[Message],
         options: &CompletionOptions,
     ) -> anyhow::Result<EventStream> {
+        self.validate_api_key()?;
         let (system_instruction, contents) = gemini_messages(messages);
 
         let mut body = json!({ "contents": contents });
@@ -123,8 +139,14 @@ impl LlmProvider for GeminiProvider {
         })
         .await?;
         if !resp.status().is_success() {
+            let status = resp.status();
             let err = resp.text().await?;
-            anyhow::bail!("Gemini API error: {}", err);
+            let hint = if matches!(status.as_u16(), 401 | 403) {
+                " Check that GEMINI_API_KEY is valid and authorized for this model."
+            } else {
+                ""
+            };
+            anyhow::bail!("Gemini API error (HTTP {}): {}{}", status, err, hint);
         }
 
         Ok(stream_parser::gemini(resp))

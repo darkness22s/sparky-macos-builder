@@ -10,17 +10,43 @@ use serde_json::{json, Value};
 
 pub struct OpenAiProvider {
     api_key: String,
+    api_key_env: Option<String>,
     base_url: String,
     client: Client,
 }
 
 impl OpenAiProvider {
     pub fn new(api_key: impl Into<String>, base_url: Option<String>) -> Self {
+        Self::new_with_api_key_env(api_key, base_url, "OPENAI_API_KEY")
+    }
+
+    pub fn new_with_api_key_env(
+        api_key: impl Into<String>,
+        base_url: Option<String>,
+        api_key_env: impl Into<String>,
+    ) -> Self {
+        let base_url = base_url.unwrap_or_else(|| "https://api.openai.com/v1".to_string());
+        let is_local = base_url.contains("localhost")
+            || base_url.contains("127.0.0.1")
+            || base_url.contains("[::1]");
         Self {
             api_key: api_key.into(),
-            base_url: base_url.unwrap_or_else(|| "https://api.openai.com/v1".to_string()),
+            api_key_env: (!is_local).then(|| api_key_env.into()),
+            base_url,
             client: Client::new(),
         }
+    }
+
+    fn validate_api_key(&self) -> anyhow::Result<()> {
+        if self.api_key.trim().is_empty() {
+            if let Some(api_key_env) = &self.api_key_env {
+                anyhow::bail!(
+                    "ERROR: {} environment variable is not set. Set it before running sparky.",
+                    api_key_env
+                );
+            }
+        }
+        Ok(())
     }
 }
 
@@ -35,6 +61,7 @@ impl LlmProvider for OpenAiProvider {
         messages: &[Message],
         options: &CompletionOptions,
     ) -> anyhow::Result<Message> {
+        self.validate_api_key()?;
         let formatted = openai_messages(messages);
         let mut body = json!({
             "model": options.model,
@@ -64,8 +91,14 @@ impl LlmProvider for OpenAiProvider {
         })
         .await?;
         if !resp.status().is_success() {
+            let status = resp.status();
             let err_text = resp.text().await?;
-            anyhow::bail!("OpenAI API error: {}", err_text);
+            let hint = if matches!(status.as_u16(), 401 | 403) {
+                " Check that the API key is valid and authorized for this model."
+            } else {
+                ""
+            };
+            anyhow::bail!("OpenAI API error (HTTP {}): {}{}", status, err_text, hint);
         }
 
         let val: Value = resp.json().await?;
@@ -99,6 +132,7 @@ impl LlmProvider for OpenAiProvider {
         messages: &[Message],
         options: &CompletionOptions,
     ) -> anyhow::Result<EventStream> {
+        self.validate_api_key()?;
         let formatted = openai_messages(messages);
         let mut body = json!({
             "model": options.model,
@@ -130,8 +164,14 @@ impl LlmProvider for OpenAiProvider {
         })
         .await?;
         if !resp.status().is_success() {
+            let status = resp.status();
             let err_text = resp.text().await?;
-            anyhow::bail!("OpenAI API error: {}", err_text);
+            let hint = if matches!(status.as_u16(), 401 | 403) {
+                " Check that the API key is valid and authorized for this model."
+            } else {
+                ""
+            };
+            anyhow::bail!("OpenAI API error (HTTP {}): {}{}", status, err_text, hint);
         }
 
         Ok(stream_parser::openai(resp))

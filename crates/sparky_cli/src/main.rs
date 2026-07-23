@@ -69,6 +69,16 @@ fn write_json_line(value: serde_json::Value) {
     let _ = io::stdout().flush();
 }
 
+fn required_api_key(variable: &str) -> anyhow::Result<String> {
+    let value = env::var(variable).unwrap_or_default();
+    anyhow::ensure!(
+        !value.trim().is_empty(),
+        "ERROR: {} environment variable is not set. Set it before running sparky.",
+        variable
+    );
+    Ok(value)
+}
+
 fn write_stream_event(event: &AssistantMessageEvent) {
     match event {
         AssistantMessageEvent::TextDelta(delta) => {
@@ -199,11 +209,11 @@ async fn main() -> anyhow::Result<()> {
 
     let provider: Arc<dyn LlmProvider> = match cli.provider.to_lowercase().as_str() {
         "anthropic" => {
-            let key = env::var("ANTHROPIC_API_KEY").unwrap_or_default();
+            let key = required_api_key("ANTHROPIC_API_KEY")?;
             Arc::new(AnthropicProvider::new(key, cli.base_url.clone()))
         }
         "gemini" => {
-            let key = env::var("GEMINI_API_KEY").unwrap_or_default();
+            let key = required_api_key("GEMINI_API_KEY")?;
             Arc::new(GeminiProvider::new(key))
         }
         "ollama" => {
@@ -214,16 +224,20 @@ async fn main() -> anyhow::Result<()> {
             Arc::new(OpenAiProvider::new("", Some(base_url)))
         }
         "opencode" | "opencode-zen" | "zen" => {
-            let key = env::var("OPENCODE_API_KEY").unwrap_or_default();
+            let key = required_api_key("OPENCODE_API_KEY")?;
             let base_url = cli
                 .base_url
                 .clone()
                 .or_else(|| env::var("OPENCODE_BASE_URL").ok())
                 .unwrap_or_else(|| "https://opencode.ai/zen/v1".to_string());
-            Arc::new(OpenAiProvider::new(key, Some(base_url)))
+            Arc::new(OpenAiProvider::new_with_api_key_env(
+                key,
+                Some(base_url),
+                "OPENCODE_API_KEY",
+            ))
         }
         "openai" | _ => {
-            let key = env::var("OPENAI_API_KEY").unwrap_or_default();
+            let key = required_api_key("OPENAI_API_KEY")?;
             Arc::new(OpenAiProvider::new(key, cli.base_url.clone()))
         }
     };
