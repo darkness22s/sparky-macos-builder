@@ -47,6 +47,43 @@ fn session_file_lock(path: &Path) -> SessionFileLock {
     lock
 }
 
+/// Ensure `.sparky/` is listed in the project's `.gitignore` so session
+/// files don't randomly show up in git diffs when an agent turn writes
+/// messages to disk.
+async fn ensure_sparky_gitignored(cwd: &str) -> anyhow::Result<()> {
+    let gitignore_path = Path::new(cwd).join(".gitignore");
+    let sparky_entry = "/.sparky/";
+
+    let content = match fs::read_to_string(&gitignore_path).await {
+        Ok(content) => content,
+        Err(_) if !gitignore_path.exists() => {
+            // No .gitignore yet — create one with just the sparky entry.
+            fs::write(&gitignore_path, format!("{}\n", sparky_entry)).await?;
+            return Ok(());
+        }
+        Err(e) => return Err(e.into()),
+    };
+
+    // Check if the entry is already present (any line that matches exactly
+    // or is a comment/blank line that already covers it).
+    for line in content.lines() {
+        let trimmed = line.trim();
+        if trimmed == sparky_entry || trimmed == "/.sparky" || trimmed == ".sparky/" || trimmed == ".sparky" {
+            return Ok(());
+        }
+    }
+
+    // Append the entry.
+    let mut file = OpenOptions::new()
+        .append(true)
+        .open(&gitignore_path)
+        .await?;
+    file.write_all(format!("{}\n", sparky_entry).as_bytes())
+        .await?;
+    file.flush().await?;
+    Ok(())
+}
+
 pub struct SessionManager {
     session_file: PathBuf,
     header: SessionHeader,
@@ -61,6 +98,9 @@ impl SessionManager {
     pub async fn create_new(cwd: &str, parent_session: Option<String>) -> anyhow::Result<Self> {
         let session_dir = Path::new(cwd).join(".sparky").join("sessions");
         fs::create_dir_all(&session_dir).await?;
+
+        // Ensure .sparky/ is gitignored so session files don't pollute diffs.
+        let _ = ensure_sparky_gitignored(cwd).await;
 
         let id = Uuid::new_v4().to_string();
         let filename = format!("{}.jsonl", id);
@@ -105,6 +145,9 @@ impl SessionManager {
         let normalized_id = Uuid::parse_str(session_id)
             .map_err(|_| anyhow::anyhow!("Invalid Sparky session id"))?
             .to_string();
+
+        // Ensure .sparky/ is gitignored so session files don't pollute diffs.
+        let _ = ensure_sparky_gitignored(cwd).await;
         let session_file = Path::new(cwd)
             .join(".sparky")
             .join("sessions")
