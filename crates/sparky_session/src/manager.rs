@@ -12,6 +12,7 @@ pub struct SessionManager {
     entries: Vec<SessionEntry>,
     by_id: HashMap<String, SessionEntry>,
     leaf_id: Option<String>,
+    first_kept_entry_id: Option<String>,
 }
 
 impl SessionManager {
@@ -49,6 +50,7 @@ impl SessionManager {
             entries: Vec::new(),
             by_id: HashMap::new(),
             leaf_id: None,
+            first_kept_entry_id: None,
         })
     }
 
@@ -105,13 +107,28 @@ impl SessionManager {
             entries.push(entry);
         }
 
-        Ok(Self {
+        let first_kept_entry_id = entries.iter().rev().find_map(|entry| match entry {
+            SessionEntry::Compaction {
+                first_kept_entry_id,
+                ..
+            } => Some(first_kept_entry_id.clone()),
+            _ => None,
+        });
+
+        let mut manager = Self {
             session_file,
             header,
             entries,
             by_id,
             leaf_id,
-        })
+            first_kept_entry_id: first_kept_entry_id.clone(),
+        };
+
+        if let Some(first_kept_entry_id) = first_kept_entry_id {
+            manager.trim_entries_before(&first_kept_entry_id)?;
+        }
+
+        Ok(manager)
     }
 
     pub async fn append_entry(&mut self, entry: SessionEntry) -> anyhow::Result<()> {
@@ -123,6 +140,13 @@ impl SessionManager {
             .await?;
 
         file.write_all(format!("{}\n", line).as_bytes()).await?;
+        if let SessionEntry::Compaction {
+            first_kept_entry_id,
+            ..
+        } = &entry
+        {
+            self.first_kept_entry_id = Some(first_kept_entry_id.clone());
+        }
         self.leaf_id = Some(entry.id().to_string());
         self.by_id.insert(entry.id().to_string(), entry.clone());
         self.entries.push(entry);
@@ -142,6 +166,10 @@ impl SessionManager {
     }
 
     pub fn build_context_messages(&self) -> Vec<Message> {
+        if let Some(first_kept_entry_id) = self.first_kept_entry_id.as_deref() {
+            return self.build_compacted_context(first_kept_entry_id);
+        }
+
         let mut messages = Vec::new();
 
         // Trace leaf back to root
@@ -181,6 +209,94 @@ impl SessionManager {
         }
 
         messages
+    }
+
+    fn build_compacted_context(&self, first_kept_entry_id: &str) -> Vec<Message> {
+        let mut messages = Vec::new();
+        let Some(first_kept_index) = self
+            .entries
+            .iter()
+            .position(|entry| entry.id() == first_kept_entry_id)
+        else {
+            return messages;
+        };
+
+        if let Some(summary) = self.entries.iter().rev().find_map(|entry| match entry {
+            SessionEntry::Compaction { summary, .. } => Some(summary),
+            _ => None,
+        }) {
+            messages.push(Message::system(format!(
+                "[Compaction Summary]: {}",
+                summary
+            )));
+        }
+
+        for entry in &self.entries[first_kept_index..] {
+            Self::push_entry_message(&mut messages, entry);
+        }
+
+        messages
+    }
+
+    fn push_entry_message(messages: &mut Vec<Message>, entry: &SessionEntry) {
+        match entry {
+            SessionEntry::Message { message, .. } => messages.push(message.clone()),
+            SessionEntry::CustomMessage { content, .. } => {
+                messages.push(Message::user(content.clone()));
+            }
+            SessionEntry::BranchSummary { summary, .. } => {
+                messages.push(Message::system(format!("[Branch Summary]: {}", summary)));
+            }
+            SessionEntry::Compaction { .. }
+            | SessionEntry::ModelChange { .. }
+            | SessionEntry::ThinkingLevelChange { .. }
+            | SessionEntry::Custom { .. } => {}
+        }
+    }
+
+    pub fn first_entry_id_for_recent_tokens(&self, max_tokens: usize) -> Option<String> {
+        let mut estimated_tokens = 0;
+        let mut first_kept_entry_id = None;
+
+        for entry in self.entries.iter().rev() {
+            let message = match entry {
+                SessionEntry::Message { message, .. } => message,
+                _ => continue,
+            };
+
+            first_kept_entry_id = Some(entry.id().to_string());
+            estimated_tokens += message.text().len().div_ceil(4);
+            if estimated_tokens >= max_tokens {
+                break;
+            }
+        }
+
+        first_kept_entry_id
+    }
+
+    pub fn trim_entries_before(&mut self, first_kept_entry_id: &str) -> anyhow::Result<usize> {
+        let first_kept_index = self
+            .entries
+            .iter()
+            .position(|entry| entry.id() == first_kept_entry_id)
+            .ok_or_else(|| {
+                anyhow::anyhow!(
+                    "Cannot trim session: first kept entry '{}' was not found",
+                    first_kept_entry_id
+                )
+            })?;
+
+        let removed_entries: Vec<_> = self.entries.drain(..first_kept_index).collect();
+        for entry in &removed_entries {
+            self.by_id.remove(entry.id());
+        }
+        self.first_kept_entry_id = Some(first_kept_entry_id.to_string());
+
+        Ok(removed_entries.len())
+    }
+
+    pub fn entry_count(&self) -> usize {
+        self.entries.len()
     }
 
     pub fn session_file(&self) -> &Path {

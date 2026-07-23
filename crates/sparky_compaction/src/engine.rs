@@ -3,6 +3,8 @@ use sparky_session::{SessionEntry, SessionManager};
 use std::sync::Arc;
 use uuid::Uuid;
 
+const KEEP_RECENT_TOKENS: usize = 20_000;
+
 #[derive(Debug, Clone)]
 pub struct ContextUsage {
     pub estimated_tokens: usize,
@@ -68,6 +70,10 @@ impl CompactionEngine {
             return Ok(false);
         }
 
+        let first_kept_entry_id = session
+            .first_entry_id_for_recent_tokens(KEEP_RECENT_TOKENS)
+            .ok_or_else(|| anyhow::anyhow!("Cannot compact a session without message entries"))?;
+
         let prompt = vec![
             Message::system("You are a concise conversation summarizer. Summarize the key facts, decisions, file modifications, and ongoing goals from the conversation history below into a clean structured summary."),
             Message::user(format!("Summarize this conversation context:\n\n{:?}", messages)),
@@ -88,11 +94,12 @@ impl CompactionEngine {
             parent_id: None,
             timestamp: chrono::Utc::now().to_rfc3339(),
             summary: summary_text,
-            first_kept_entry_id: String::new(),
+            first_kept_entry_id: first_kept_entry_id.clone(),
             tokens_before: usage.estimated_tokens as u32,
         };
 
         session.append_entry(compaction_entry).await?;
+        session.trim_entries_before(&first_kept_entry_id)?;
         Ok(true)
     }
 }

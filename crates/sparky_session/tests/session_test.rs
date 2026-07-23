@@ -1,5 +1,5 @@
 use sparky_ai::Message;
-use sparky_session::SessionManager;
+use sparky_session::{SessionEntry, SessionManager};
 use tempfile::tempdir;
 
 #[tokio::test]
@@ -73,4 +73,69 @@ async fn rejects_non_uuid_session_paths() {
         .err()
         .expect("path-like session ids must be rejected");
     assert!(error.to_string().contains("Invalid Sparky session id"));
+}
+
+#[tokio::test]
+async fn compaction_trims_memory_and_rebuilds_summary_plus_kept_messages() {
+    let dir = tempdir().unwrap();
+    let cwd = dir.path().to_str().unwrap();
+    let mut session = SessionManager::create_new(cwd, None).await.unwrap();
+
+    session
+        .append_message(Message::user("old one"))
+        .await
+        .unwrap();
+    session
+        .append_message(Message::assistant("old two", None))
+        .await
+        .unwrap();
+    let first_kept_id = session
+        .append_message(Message::user("recent one"))
+        .await
+        .unwrap();
+    session
+        .append_message(Message::assistant("recent two", None))
+        .await
+        .unwrap();
+
+    let compaction_id = uuid::Uuid::new_v4().to_string();
+    session
+        .append_entry(SessionEntry::Compaction {
+            id: compaction_id,
+            parent_id: None,
+            timestamp: chrono::Utc::now().to_rfc3339(),
+            summary: "summary of old messages".to_string(),
+            first_kept_entry_id: first_kept_id.clone(),
+            tokens_before: 42,
+        })
+        .await
+        .unwrap();
+
+    assert_eq!(session.trim_entries_before(&first_kept_id).unwrap(), 2);
+    assert_eq!(session.entry_count(), 3);
+
+    let messages = session.build_context_messages();
+    assert_eq!(messages.len(), 3);
+    assert_eq!(
+        messages[0].text(),
+        "[Compaction Summary]: summary of old messages"
+    );
+    assert_eq!(messages[1].text(), "recent one");
+    assert_eq!(messages[2].text(), "recent two");
+
+    session
+        .append_message(Message::user("after compaction"))
+        .await
+        .unwrap();
+    let reloaded = SessionManager::load(cwd, session.session_id())
+        .await
+        .unwrap();
+    assert_eq!(reloaded.entry_count(), 4);
+    let reloaded_messages = reloaded.build_context_messages();
+    assert_eq!(reloaded_messages.len(), 4);
+    assert_eq!(
+        reloaded_messages[0].text(),
+        "[Compaction Summary]: summary of old messages"
+    );
+    assert_eq!(reloaded_messages[3].text(), "after compaction");
 }
