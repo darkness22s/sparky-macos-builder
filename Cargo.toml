@@ -1,6 +1,7 @@
 [workspace]
 resolver = "2"
 members = [
+    "crates/sparky_config",
     "crates/sparky_ai",
     "crates/sparky_tools",
     "crates/sparky_session",

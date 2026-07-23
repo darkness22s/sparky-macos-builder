@@ -7,6 +7,7 @@ authors.workspace = true
 [dependencies]
 sparky_ai = { path = "../sparky_ai" }
 sparky_session = { path = "../sparky_session" }
+sparky_config = { path = "../sparky_config" }
 tokio.workspace = true
 serde.workspace = true
 serde_json.workspace = true
@@ -16,4 +17,3 @@ anyhow.workspace = true
 tracing.workspace = true
 uuid.workspace = true
 chrono.workspace = true
-

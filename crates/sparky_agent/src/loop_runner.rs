@@ -1,6 +1,7 @@
 use futures::StreamExt;
 use sparky_ai::{AssistantMessageEvent, CompletionOptions, LlmProvider, Message, ToolCall};
 use sparky_compaction::CompactionEngine;
+use sparky_config::{max_output_tokens_for_model, DEFAULT_MAX_TURNS};
 use sparky_extensions::{EventBus, SparkyEvent};
 use sparky_prompt::PromptBuilder;
 use sparky_session::SessionManager;
@@ -283,7 +284,7 @@ impl Default for AgentLoopOptions {
         Self {
             cwd: ".".to_string(),
             model_name: "gpt-4o".to_string(),
-            max_turns: 40,
+            max_turns: DEFAULT_MAX_TURNS,
             temperature: Some(0.7),
             append_system_prompt: None,
         }
@@ -371,7 +372,7 @@ impl AgentLoop {
             let completion_options = CompletionOptions {
                 model: self.options.model_name.clone(),
                 temperature: self.options.temperature,
-                max_tokens: Some(4096),
+                max_tokens: Some(max_output_tokens_for_model(&self.options.model_name)),
                 tools: tools_schemas.clone(),
                 ..Default::default()
             };
@@ -511,7 +512,7 @@ impl AgentLoop {
             let completion_options = CompletionOptions {
                 model: self.options.model_name.clone(),
                 temperature: self.options.temperature,
-                max_tokens: Some(4096),
+                max_tokens: Some(max_output_tokens_for_model(&self.options.model_name)),
                 tools: Vec::new(),
                 ..Default::default()
             };

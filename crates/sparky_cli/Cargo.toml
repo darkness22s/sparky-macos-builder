@@ -16,6 +16,7 @@ sparky_compaction = { path = "../sparky_compaction" }
 sparky_prompt = { path = "../sparky_prompt" }
 sparky_extensions = { path = "../sparky_extensions" }
 sparky_agent = { path = "../sparky_agent" }
+sparky_config = { path = "../sparky_config" }
 tokio.workspace = true
 serde.workspace = true
 serde_json.workspace = true

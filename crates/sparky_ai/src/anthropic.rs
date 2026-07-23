@@ -38,7 +38,7 @@ impl LlmProvider for AnthropicProvider {
 
         let mut body = json!({
             "model": options.model,
-            "max_tokens": options.max_tokens.unwrap_or(4096),
+            "max_tokens": options.max_tokens.unwrap_or(sparky_config::DEFAULT_MAX_OUTPUT_TOKENS),
             "messages": formatted_msgs
         });
 
@@ -113,7 +113,7 @@ impl LlmProvider for AnthropicProvider {
 
         let mut body = json!({
             "model": options.model,
-            "max_tokens": options.max_tokens.unwrap_or(4096),
+            "max_tokens": options.max_tokens.unwrap_or(sparky_config::DEFAULT_MAX_OUTPUT_TOKENS),
             "messages": formatted_msgs,
             "stream": true,
         });

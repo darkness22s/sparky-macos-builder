@@ -1,10 +1,24 @@
 use crate::path_guard::canonicalize_existing;
-use crate::tool::{Tool, ToolExecutionMode, ToolExecutionResult};
+use crate::tool::{truncate_output, Tool, ToolExecutionMode, ToolExecutionResult};
 use async_trait::async_trait;
 use serde_json::json;
 use tokio::fs;
 
-pub struct ReadTool;
+pub struct ReadTool {
+    output_limit: usize,
+}
+
+impl ReadTool {
+    pub fn new(output_limit: usize) -> Self {
+        Self { output_limit }
+    }
+}
+
+impl Default for ReadTool {
+    fn default() -> Self {
+        Self::new(sparky_config::DEFAULT_TOOL_OUTPUT_LIMIT_BYTES)
+    }
+}
 
 #[async_trait]
 impl Tool for ReadTool {
@@ -107,9 +121,7 @@ impl Tool for ReadTool {
             output.push_str(&format!("{:4}: {}\n", i + 1, lines[i]));
         }
 
-        if output.len() > 100_000 {
-            output = format!("{}...\n[Output truncated at 100KB]", &output[..100_000]);
-        }
+        output = truncate_output(output, self.output_limit);
 
         Ok(ToolExecutionResult::success(output))
     }

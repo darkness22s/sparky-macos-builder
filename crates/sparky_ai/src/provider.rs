@@ -19,7 +19,7 @@ impl Default for CompletionOptions {
         Self {
             model: "default".to_string(),
             temperature: Some(0.7),
-            max_tokens: Some(4096),
+            max_tokens: Some(sparky_config::DEFAULT_MAX_OUTPUT_TOKENS),
             thinking_level: ThinkingLevel::Off,
             tools: Vec::new(),
         }

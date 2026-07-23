@@ -7,7 +7,7 @@ async fn test_write_read_edit_tools() {
     let cwd = dir.path().to_str().unwrap();
 
     let write_tool = WriteTool;
-    let read_tool = ReadTool;
+    let read_tool = ReadTool::default();
     let edit_tool = EditTool;
 
     // Test Write
@@ -116,9 +116,10 @@ async fn all_file_tools_reject_paths_outside_the_working_directory() {
     std::fs::create_dir(&workspace).unwrap();
     std::fs::write(root.path().join("outside.txt"), "do not touch").unwrap();
     let cwd = workspace.to_str().unwrap();
+    let read_tool = ReadTool::default();
 
     let cases: Vec<(&dyn Tool, serde_json::Value)> = vec![
-        (&ReadTool, serde_json::json!({ "path": "../outside.txt" })),
+        (&read_tool, serde_json::json!({ "path": "../outside.txt" })),
         (
             &WriteTool,
             serde_json::json!({ "path": "../created.txt", "content": "bad" }),

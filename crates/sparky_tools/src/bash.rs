@@ -1,11 +1,25 @@
-use crate::tool::{Tool, ToolExecutionMode, ToolExecutionResult};
+use crate::tool::{truncate_output, Tool, ToolExecutionMode, ToolExecutionResult};
 use async_trait::async_trait;
 use serde_json::json;
 use std::process::Stdio;
 use tokio::process::Command;
 use tokio::time::{timeout, Duration};
 
-pub struct BashTool;
+pub struct BashTool {
+    output_limit: usize,
+}
+
+impl BashTool {
+    pub fn new(output_limit: usize) -> Self {
+        Self { output_limit }
+    }
+}
+
+impl Default for BashTool {
+    fn default() -> Self {
+        Self::new(sparky_config::DEFAULT_TOOL_OUTPUT_LIMIT_BYTES)
+    }
+}
 
 #[async_trait]
 impl Tool for BashTool {
@@ -97,9 +111,7 @@ impl Tool for BashTool {
                     combined.push_str(&stderr);
                 }
 
-                if combined.len() > 100_000 {
-                    combined = format!("{}...\n[Output truncated at 100KB]", &combined[..100_000]);
-                }
+                combined = truncate_output(combined, self.output_limit);
 
                 if output.status.success() {
                     Ok(ToolExecutionResult::success(combined))

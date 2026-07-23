@@ -64,7 +64,7 @@ impl CompactionEngine {
         model_name: &str,
     ) -> anyhow::Result<bool> {
         let messages = session.build_context_messages();
-        let usage = self.calculate_usage(&messages, 128_000);
+        let usage = self.calculate_usage(&messages, sparky_config::DEFAULT_CONTEXT_WINDOW_TOKENS);
 
         if !self.should_compact(&usage) || messages.len() < 4 {
             return Ok(false);

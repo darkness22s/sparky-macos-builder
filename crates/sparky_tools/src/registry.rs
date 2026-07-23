@@ -7,6 +7,7 @@ use crate::read::ReadTool;
 use crate::tool::Tool;
 use crate::write::WriteTool;
 use sparky_ai::ToolParamSchema;
+use sparky_config::ToolOutputLimits;
 use std::collections::HashMap;
 use std::sync::Arc;
 
@@ -17,11 +18,15 @@ pub struct ToolRegistry {
 
 impl ToolRegistry {
     pub fn new() -> Self {
+        Self::with_output_limits(ToolOutputLimits::default())
+    }
+
+    pub fn with_output_limits(limits: ToolOutputLimits) -> Self {
         let mut reg = Self::default();
-        reg.register(Arc::new(ReadTool));
+        reg.register(Arc::new(ReadTool::new(limits.read_bytes)));
         reg.register(Arc::new(WriteTool));
         reg.register(Arc::new(EditTool));
-        reg.register(Arc::new(BashTool));
+        reg.register(Arc::new(BashTool::new(limits.bash_bytes)));
         reg.register(Arc::new(LsTool));
         reg.register(Arc::new(GrepTool));
         reg.register(Arc::new(FindTool));

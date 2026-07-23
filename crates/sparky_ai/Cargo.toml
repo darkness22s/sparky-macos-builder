@@ -5,6 +5,7 @@ edition.workspace = true
 authors.workspace = true
 
 [dependencies]
+sparky_config = { path = "../sparky_config" }
 tokio.workspace = true
 tokio-stream.workspace = true
 

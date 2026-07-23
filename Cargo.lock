@@ -1876,6 +1876,7 @@ dependencies = [
  "serde_json",
  "sparky_ai",
  "sparky_compaction",
+ "sparky_config",
  "sparky_extensions",
  "sparky_prompt",
  "sparky_session",
@@ -1896,6 +1897,7 @@ dependencies = [
  "reqwest",
  "serde",
  "serde_json",
+ "sparky_config",
  "thiserror",
  "tokio",
  "tokio-stream",
@@ -1916,6 +1918,7 @@ dependencies = [
  "sparky_agent",
  "sparky_ai",
  "sparky_compaction",
+ "sparky_config",
  "sparky_extensions",
  "sparky_prompt",
  "sparky_session",
@@ -1936,12 +1939,17 @@ dependencies = [
  "serde",
  "serde_json",
  "sparky_ai",
+ "sparky_config",
  "sparky_session",
  "thiserror",
  "tokio",
  "tracing",
  "uuid",
 ]
+
+[[package]]
+name = "sparky_config"
+version = "0.1.0"
 
 [[package]]
 name = "sparky_extensions"
@@ -2001,6 +2009,7 @@ dependencies = [
  "serde",
  "serde_json",
  "sparky_ai",
+ "sparky_config",
  "tempfile",
  "thiserror",
  "tokio",

@@ -3,6 +3,7 @@ use sparky_agent::{AgentLoop, AgentLoopOptions};
 use sparky_ai::{
     AnthropicProvider, AssistantMessageEvent, GeminiProvider, LlmProvider, OpenAiProvider,
 };
+use sparky_config::DEFAULT_MAX_TURNS;
 use sparky_extensions::{EventBus, JsExtensionRunner, SparkyEvent};
 use sparky_session::SessionManager;
 use sparky_tools::ToolRegistry;
@@ -206,7 +207,7 @@ async fn main() -> anyhow::Result<()> {
     let loop_options = AgentLoopOptions {
         cwd: cli.cwd.clone(),
         model_name: cli.model.clone(),
-        max_turns: 40,
+        max_turns: DEFAULT_MAX_TURNS,
         temperature: Some(0.7),
         append_system_prompt: cli.append_system_prompt.clone(),
     };
