@@ -5,6 +5,7 @@ use sparky_extensions::{EventBus, SparkyEvent};
 use sparky_prompt::PromptBuilder;
 use sparky_session::SessionManager;
 use sparky_tools::ToolRegistry;
+use std::collections::HashMap;
 use std::sync::Arc;
 
 pub struct AgentLoopOptions {
@@ -27,6 +28,10 @@ mod tests {
     struct StreamingProvider;
 
     struct ToolLimitProvider {
+        calls: std::sync::atomic::AtomicUsize,
+    }
+
+    struct MalformedToolArgumentsProvider {
         calls: std::sync::atomic::AtomicUsize,
     }
 
@@ -95,6 +100,54 @@ mod tests {
                 AssistantMessageEvent::TextDelta(
                     "I inspected the file and saved the completed work.".to_string(),
                 ),
+                AssistantMessageEvent::Done { usage: None },
+            ])))
+        }
+    }
+
+    #[async_trait]
+    impl LlmProvider for MalformedToolArgumentsProvider {
+        fn provider_name(&self) -> &str {
+            "test"
+        }
+
+        async fn complete(
+            &self,
+            _messages: &[Message],
+            _options: &CompletionOptions,
+        ) -> anyhow::Result<Message> {
+            anyhow::bail!("the streaming agent loop must not call complete")
+        }
+
+        async fn stream(
+            &self,
+            messages: &[Message],
+            _options: &CompletionOptions,
+        ) -> anyhow::Result<EventStream> {
+            let call = self.calls.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+            if call == 0 {
+                return Ok(Box::pin(stream::iter(vec![
+                    AssistantMessageEvent::ToolCallDelta {
+                        id: "bad-call".to_string(),
+                        name: "read".to_string(),
+                        arguments_delta: r#"{"path":"README.md""#.to_string(),
+                    },
+                    AssistantMessageEvent::Done { usage: None },
+                ])));
+            }
+
+            let parse_error = messages
+                .iter()
+                .filter_map(|message| message.tool_result.as_ref())
+                .find(|result| result.tool_call_id == "bad-call")
+                .expect("malformed arguments should be returned to the model");
+            assert!(parse_error.is_error);
+            assert!(parse_error
+                .output
+                .contains("Failed to parse arguments JSON"));
+
+            Ok(Box::pin(stream::iter(vec![
+                AssistantMessageEvent::TextDelta("Recovered from malformed arguments.".to_string()),
                 AssistantMessageEvent::Done { usage: None },
             ])))
         }
@@ -188,6 +241,39 @@ mod tests {
             response,
             "Let me inspect the file.I inspected the file and saved the completed work."
         );
+        tokio::fs::remove_dir_all(workspace).await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn returns_malformed_tool_arguments_to_the_model_as_an_error_result() {
+        let workspace = temporary_workspace();
+        tokio::fs::create_dir_all(&workspace).await.unwrap();
+        let cwd = workspace.to_string_lossy().to_string();
+        let mut session = SessionManager::create_new(&cwd, None).await.unwrap();
+        let provider = Arc::new(MalformedToolArgumentsProvider {
+            calls: std::sync::atomic::AtomicUsize::new(0),
+        });
+        let agent = AgentLoop::new(
+            provider.clone(),
+            ToolRegistry::new(),
+            EventBus::new(),
+            AgentLoopOptions {
+                cwd,
+                max_turns: 2,
+                ..AgentLoopOptions::default()
+            },
+        );
+
+        let response = agent
+            .run_turn("Trigger a malformed tool call", &mut session)
+            .await
+            .unwrap();
+
+        assert_eq!(response, "Recovered from malformed arguments.");
+        assert_eq!(provider.calls.load(std::sync::atomic::Ordering::SeqCst), 2);
+        drop(agent);
+        drop(provider);
+        drop(session);
         tokio::fs::remove_dir_all(workspace).await.unwrap();
     }
 }
@@ -333,13 +419,30 @@ impl AgentLoop {
                 }
             }
 
+            let mut malformed_arguments = HashMap::new();
             let tool_calls: Vec<ToolCall> = tool_call_parts
                 .into_iter()
-                .map(|(id, name, arguments)| ToolCall {
-                    id,
-                    name,
-                    arguments: serde_json::from_str(&arguments)
-                        .unwrap_or_else(|_| serde_json::json!({})),
+                .map(|(id, name, arguments)| {
+                    let parsed_arguments = match serde_json::from_str(&arguments) {
+                        Ok(arguments) => arguments,
+                        Err(err) => {
+                            let message = format!("Failed to parse arguments JSON: {err}");
+                            tracing::error!(
+                                tool_call_id = %id,
+                                tool_name = %name,
+                                error = %err,
+                                "LLM returned malformed tool arguments"
+                            );
+                            malformed_arguments.insert(id.clone(), message);
+                            serde_json::json!({})
+                        }
+                    };
+
+                    ToolCall {
+                        id,
+                        name,
+                        arguments: parsed_arguments,
+                    }
                 })
                 .collect();
             let mut assistant_msg = Message::assistant(
@@ -371,7 +474,12 @@ impl AgentLoop {
 
             // Execute tools
             for tool_call in tool_calls {
-                self.execute_tool_call(&tool_call, session).await?;
+                if let Some(error) = malformed_arguments.remove(&tool_call.id) {
+                    self.record_tool_call_error(&tool_call, error, session)
+                        .await?;
+                } else {
+                    self.execute_tool_call(&tool_call, session).await?;
+                }
             }
 
             self.event_bus.emit(&SparkyEvent::TurnEnd {
@@ -475,6 +583,29 @@ impl AgentLoop {
             Message::tool_result(tool_call.id.clone(), result.output, result.is_error);
         session.append_message(tool_result_msg).await?;
 
+        Ok(())
+    }
+
+    async fn record_tool_call_error(
+        &self,
+        tool_call: &ToolCall,
+        error: String,
+        session: &mut SessionManager,
+    ) -> anyhow::Result<()> {
+        self.event_bus.emit(&SparkyEvent::ToolExecutionStart {
+            tool_call_id: tool_call.id.clone(),
+            tool_name: tool_call.name.clone(),
+            arguments: tool_call.arguments.clone(),
+        });
+        self.event_bus.emit(&SparkyEvent::ToolExecutionEnd {
+            tool_call_id: tool_call.id.clone(),
+            tool_name: tool_call.name.clone(),
+            output: error.clone(),
+            is_error: true,
+        });
+        session
+            .append_message(Message::tool_result(tool_call.id.clone(), error, true))
+            .await?;
         Ok(())
     }
 }
