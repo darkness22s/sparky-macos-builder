@@ -2,6 +2,7 @@ use crate::path_guard::canonicalize_existing;
 use crate::tool::{Tool, ToolExecutionMode, ToolExecutionResult};
 use async_trait::async_trait;
 use serde_json::json;
+use similar::TextDiff;
 use tokio::fs;
 
 pub struct EditTool;
@@ -96,10 +97,14 @@ impl Tool for EditTool {
         }
 
         let updated = content.replacen(old_text, new_text, 1);
+        let diff = TextDiff::from_lines(&content, &updated)
+            .unified_diff()
+            .header(rel_path, rel_path)
+            .to_string();
         match fs::write(&full_path, updated).await {
             Ok(_) => Ok(ToolExecutionResult::success(format!(
-                "Successfully edited {}",
-                rel_path
+                "Successfully edited {}\n\n{}",
+                rel_path, diff
             ))),
             Err(e) => Ok(ToolExecutionResult::error(format!(
                 "Failed to write updated file {}: {}",

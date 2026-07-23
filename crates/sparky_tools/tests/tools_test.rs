@@ -54,6 +54,10 @@ async fn test_write_read_edit_tools() {
         .unwrap();
 
     assert!(!edit_res.is_error);
+    assert!(edit_res.output.contains("--- test.txt"));
+    assert!(edit_res.output.contains("+++ test.txt"));
+    assert!(edit_res.output.contains("-Hello World"));
+    assert!(edit_res.output.contains("+Hello Sparky"));
 
     // Verify Read after edit
     let read_after = read_tool
