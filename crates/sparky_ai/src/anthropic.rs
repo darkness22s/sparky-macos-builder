@@ -1,4 +1,5 @@
 use crate::provider::{CompletionOptions, EventStream, LlmProvider};
+use crate::retry::send_with_retry;
 use crate::types::{AssistantMessageEvent, Message, Role, ToolCall};
 use async_trait::async_trait;
 use futures::StreamExt;
@@ -100,14 +101,16 @@ impl LlmProvider for AnthropicProvider {
             body["tools"] = json!(tools_json);
         }
 
-        let resp = self
-            .client
-            .post(format!("{}/messages", self.base_url))
-            .header("x-api-key", &self.api_key)
-            .header("anthropic-version", "2023-06-01")
-            .json(&body)
-            .send()
-            .await?;
+        let resp = send_with_retry("anthropic", || async {
+            self.client
+                .post(format!("{}/messages", self.base_url))
+                .header("x-api-key", &self.api_key)
+                .header("anthropic-version", "2023-06-01")
+                .json(&body)
+                .send()
+                .await
+        })
+        .await?;
 
         if !resp.status().is_success() {
             let err = resp.text().await?;
@@ -221,14 +224,16 @@ impl LlmProvider for AnthropicProvider {
                 .collect::<Vec<_>>());
         }
 
-        let resp = self
-            .client
-            .post(format!("{}/messages", self.base_url))
-            .header("x-api-key", &self.api_key)
-            .header("anthropic-version", "2023-06-01")
-            .json(&body)
-            .send()
-            .await?;
+        let resp = send_with_retry("anthropic", || async {
+            self.client
+                .post(format!("{}/messages", self.base_url))
+                .header("x-api-key", &self.api_key)
+                .header("anthropic-version", "2023-06-01")
+                .json(&body)
+                .send()
+                .await
+        })
+        .await?;
         if !resp.status().is_success() {
             let err = resp.text().await?;
             anyhow::bail!("Anthropic API error: {}", err);

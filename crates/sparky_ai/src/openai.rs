@@ -1,4 +1,5 @@
 use crate::provider::{CompletionOptions, EventStream, LlmProvider};
+use crate::retry::send_with_retry;
 use crate::types::{AssistantMessageEvent, Message, Role, ToolCall};
 
 use async_trait::async_trait;
@@ -124,16 +125,17 @@ impl LlmProvider for OpenAiProvider {
             body["tools"] = json!(tools_json);
         }
 
-        let mut req = self
-            .client
-            .post(format!("{}/chat/completions", self.base_url))
-            .json(&body);
-
-        if !self.api_key.is_empty() {
-            req = req.bearer_auth(&self.api_key);
-        }
-
-        let resp = req.send().await?;
+        let resp = send_with_retry("openai", || async {
+            let mut req = self
+                .client
+                .post(format!("{}/chat/completions", self.base_url))
+                .json(&body);
+            if !self.api_key.is_empty() {
+                req = req.bearer_auth(&self.api_key);
+            }
+            req.send().await
+        })
+        .await?;
         if !resp.status().is_success() {
             let err_text = resp.text().await?;
             anyhow::bail!("OpenAI API error: {}", err_text);
@@ -202,16 +204,17 @@ impl LlmProvider for OpenAiProvider {
             body["tools"] = json!(tools_json);
         }
 
-        let mut req = self
-            .client
-            .post(format!("{}/chat/completions", self.base_url))
-            .json(&body);
-
-        if !self.api_key.is_empty() {
-            req = req.bearer_auth(&self.api_key);
-        }
-
-        let resp = req.send().await?;
+        let resp = send_with_retry("openai", || async {
+            let mut req = self
+                .client
+                .post(format!("{}/chat/completions", self.base_url))
+                .json(&body);
+            if !self.api_key.is_empty() {
+                req = req.bearer_auth(&self.api_key);
+            }
+            req.send().await
+        })
+        .await?;
         if !resp.status().is_success() {
             let err_text = resp.text().await?;
             anyhow::bail!("OpenAI API error: {}", err_text);

@@ -1,4 +1,5 @@
 use crate::provider::{CompletionOptions, EventStream, LlmProvider};
+use crate::retry::send_with_retry;
 use crate::types::{AssistantMessageEvent, Message, Role, ToolCall};
 use async_trait::async_trait;
 use futures::StreamExt;
@@ -88,7 +89,10 @@ impl LlmProvider for GeminiProvider {
             options.model, self.api_key
         );
 
-        let resp = self.client.post(&url).json(&body).send().await?;
+        let resp = send_with_retry("gemini", || async {
+            self.client.post(&url).json(&body).send().await
+        })
+        .await?;
         if !resp.status().is_success() {
             let err = resp.text().await?;
             anyhow::bail!("Gemini API error: {}", err);
@@ -200,7 +204,10 @@ impl LlmProvider for GeminiProvider {
             "https://generativelanguage.googleapis.com/v1beta/models/{}:streamGenerateContent?alt=sse&key={}",
             options.model, self.api_key
         );
-        let resp = self.client.post(&url).json(&body).send().await?;
+        let resp = send_with_retry("gemini", || async {
+            self.client.post(&url).json(&body).send().await
+        })
+        .await?;
         if !resp.status().is_success() {
             let err = resp.text().await?;
             anyhow::bail!("Gemini API error: {}", err);
