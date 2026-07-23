@@ -1955,6 +1955,7 @@ dependencies = [
  "sparky_ai",
  "sparky_session",
  "sparky_tools",
+ "tempfile",
  "thiserror",
  "tokio",
  "tracing",

@@ -1,7 +1,6 @@
 use crate::event_bus::EventBus;
 use async_trait::async_trait;
 use sparky_tools::ToolRegistry;
-use std::sync::Arc;
 
 pub struct ExtensionContext {
     pub cwd: String,

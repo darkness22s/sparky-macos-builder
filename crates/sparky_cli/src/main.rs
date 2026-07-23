@@ -3,11 +3,12 @@ use sparky_agent::{AgentLoop, AgentLoopOptions};
 use sparky_ai::{
     AnthropicProvider, AssistantMessageEvent, GeminiProvider, LlmProvider, OpenAiProvider,
 };
-use sparky_extensions::{EventBus, SparkyEvent};
+use sparky_extensions::{EventBus, JsExtensionRunner, SparkyEvent};
 use sparky_session::SessionManager;
 use sparky_tools::ToolRegistry;
 use std::env;
 use std::io::{self, Write};
+use std::path::Path;
 use std::sync::Arc;
 use tracing_subscriber::EnvFilter;
 
@@ -108,8 +109,31 @@ async fn main() -> anyhow::Result<()> {
         }
     };
 
-    let tool_registry = ToolRegistry::new();
+    let mut tool_registry = ToolRegistry::new();
+    let extension_runner = if let Some(extension_path) = cli.extension.as_deref() {
+        let runner = JsExtensionRunner::new();
+        runner
+            .load_extension_file(Path::new(extension_path))
+            .await?;
+        let tool_count = runner.register_tools(&mut tool_registry).await?;
+        tracing::info!(
+            extension_path,
+            tool_count,
+            "Loaded JavaScript extension API"
+        );
+        Some(runner)
+    } else {
+        None
+    };
     let mut event_bus = EventBus::new();
+
+    if let Some(runner) = extension_runner.clone() {
+        event_bus.subscribe(move |event| {
+            if let Err(error) = runner.emit_event_nowait(event) {
+                tracing::error!("Failed to dispatch event to JavaScript extension: {error}");
+            }
+        });
+    }
 
     if cli.json_stream {
         event_bus.subscribe(|event| match event {
