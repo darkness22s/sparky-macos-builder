@@ -47,39 +47,59 @@ fn session_file_lock(path: &Path) -> SessionFileLock {
     lock
 }
 
-/// Ensure `.sparky/` is listed in the project's `.gitignore` so session
-/// files don't randomly show up in git diffs when an agent turn writes
+/// Gitignore entries that should never be tracked (session files, runtime
+/// data, etc. that change on every agent turn).
+const GITIGNORE_ENTRIES: &[&str] = &["/.sparky/", "/t3-sessions/"];
+
+/// Ensure session/runtime directories are listed in the project's `.gitignore`
+/// so they don't randomly show up in git diffs when an agent turn writes
 /// messages to disk.
-async fn ensure_sparky_gitignored(cwd: &str) -> anyhow::Result<()> {
+///
+/// If a session directory is already tracked by git (e.g. it was committed
+/// before this fix), gitignore won't help — the user needs to run:
+///   git rm --cached -r .sparky/ t3-sessions/
+async fn ensure_session_dirs_gitignored(cwd: &str) -> anyhow::Result<()> {
     let gitignore_path = Path::new(cwd).join(".gitignore");
-    let sparky_entry = "/.sparky/";
 
     let content = match fs::read_to_string(&gitignore_path).await {
         Ok(content) => content,
         Err(_) if !gitignore_path.exists() => {
-            // No .gitignore yet — create one with just the sparky entry.
-            fs::write(&gitignore_path, format!("{}\n", sparky_entry)).await?;
+            // No .gitignore yet — create one with sparky + t3 entries.
+            let mut entries = String::new();
+            for entry in GITIGNORE_ENTRIES {
+                entries.push_str(entry);
+                entries.push('\n');
+            }
+            fs::write(&gitignore_path, entries).await?;
             return Ok(());
         }
         Err(e) => return Err(e.into()),
     };
 
-    // Check if the entry is already present (any line that matches exactly
-    // or is a comment/blank line that already covers it).
-    for line in content.lines() {
-        let trimmed = line.trim();
-        if trimmed == sparky_entry || trimmed == "/.sparky" || trimmed == ".sparky/" || trimmed == ".sparky" {
-            return Ok(());
+    let mut missing = Vec::new();
+    for entry in GITIGNORE_ENTRIES {
+        let found = content.lines().any(|line| {
+            let trimmed = line.trim();
+            trimmed == *entry
+                || trimmed == entry.trim_end_matches('/')
+                || trimmed == entry.strip_prefix('/').unwrap_or(entry).trim_end_matches('/')
+        });
+        if !found {
+            missing.push(*entry);
         }
     }
 
-    // Append the entry.
+    if missing.is_empty() {
+        return Ok(());
+    }
+
     let mut file = OpenOptions::new()
         .append(true)
         .open(&gitignore_path)
         .await?;
-    file.write_all(format!("{}\n", sparky_entry).as_bytes())
-        .await?;
+    for entry in &missing {
+        file.write_all(format!("{}\n", entry).as_bytes()).await?;
+    }
     file.flush().await?;
     Ok(())
 }
@@ -99,8 +119,8 @@ impl SessionManager {
         let session_dir = Path::new(cwd).join(".sparky").join("sessions");
         fs::create_dir_all(&session_dir).await?;
 
-        // Ensure .sparky/ is gitignored so session files don't pollute diffs.
-        let _ = ensure_sparky_gitignored(cwd).await;
+        // Ensure session/runtime dirs are gitignored so they don't pollute diffs.
+        let _ = ensure_session_dirs_gitignored(cwd).await;
 
         let id = Uuid::new_v4().to_string();
         let filename = format!("{}.jsonl", id);
@@ -146,8 +166,8 @@ impl SessionManager {
             .map_err(|_| anyhow::anyhow!("Invalid Sparky session id"))?
             .to_string();
 
-        // Ensure .sparky/ is gitignored so session files don't pollute diffs.
-        let _ = ensure_sparky_gitignored(cwd).await;
+        // Ensure session/runtime dirs are gitignored so they don't pollute diffs.
+        let _ = ensure_session_dirs_gitignored(cwd).await;
         let session_file = Path::new(cwd)
             .join(".sparky")
             .join("sessions")
