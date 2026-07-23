@@ -79,7 +79,7 @@ impl PromptBuilder {
             for entry in WalkDir::new(&skills_dir).into_iter().filter_map(|e| e.ok()) {
                 if entry.file_type().is_file() {
                     let path = entry.path();
-                    if let Ok(content) = std::fs::read_to_string(path) {
+                    if let Ok(content) = fs::read_to_string(path).await {
                         let name = path
                             .file_stem()
                             .and_then(|s| s.to_str())
