@@ -1,8 +1,10 @@
 pub mod anthropic;
+mod formatting;
 pub mod gemini;
 pub mod openai;
 pub mod provider;
 pub mod retry;
+mod stream_parser;
 pub mod types;
 
 pub use anthropic::AnthropicProvider;
