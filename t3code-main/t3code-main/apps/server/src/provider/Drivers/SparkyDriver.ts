@@ -227,13 +227,13 @@ export const SparkyDriver: ProviderDriver<SparkySettings, ServerSettingsService>
           serverSettings.getSettings.pipe(
             Effect.map((settings) => {
               const personalityInstructions: Record<string, string> = {
-                forge:
+                coding:
                   "Be direct and efficient. Focus on writing robust, production-quality code. Explain technical tradeoffs clearly. Prioritize correctness and maintainability. Keep responses concise.",
-                ember:
+                everyday:
                   "Be warm and approachable. Explain concepts thoroughly as if teaching a peer. Encourage questions and collaboration. Take time to explore ideas together. Be patient and supportive.",
               };
               const personality =
-                (settings as Record<string, unknown>).sparkyPersonality ?? "forge";
+                (settings as Record<string, unknown>).sparkyPersonality ?? "coding";
               const personalityPrompt =
                 personalityInstructions[personality as string] ?? "";
               const custom = settings.customInstructions.trim();

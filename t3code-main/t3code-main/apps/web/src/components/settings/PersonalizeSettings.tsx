@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { CloudIcon, GemIcon, SaveIcon, SparklesIcon, ZapIcon } from "lucide-react";
+import { CloudIcon, SaveIcon, SparklesIcon } from "lucide-react";
 
 import { usePrimarySettings, useUpdatePrimarySettings } from "../../hooks/useSettings";
 import { Button } from "../ui/button";
@@ -15,30 +15,22 @@ const USE_CASE_OPTIONS = [
   "Automate engineering work",
 ] as const;
 
-type SparkyPersonality = "forge" | "ember";
+type SparkyPersonality = "coding" | "everyday";
 
 const PERSONALITIES: ReadonlyArray<{
   id: SparkyPersonality;
-  name: string;
-  icon: typeof ZapIcon;
+  label: string;
   description: string;
-  detail: string;
 }> = [
   {
-    id: "forge",
-    name: "Forge",
-    icon: ZapIcon,
-    description: "Focused & precise",
-    detail:
-      "Best for writing robust code, solving complex problems, and getting straight to the point. Concise, professional, and efficiency-first.",
+    id: "coding",
+    label: "For coding",
+    description: "Direct and efficient. Focuses on writing robust code and explaining technical tradeoffs clearly.",
   },
   {
-    id: "ember",
-    name: "Ember",
-    icon: GemIcon,
-    description: "Warm & thoughtful",
-    detail:
-      "Best for learning, exploring ideas, pair programming, and collaborative problem-solving. Friendly, explanatory, and patient.",
+    id: "everyday",
+    label: "For everyday tasks",
+    description: "Warm and approachable. Explains concepts thoroughly and encourages questions.",
   },
 ];
 
@@ -47,7 +39,7 @@ export function PersonalizeSettingsPanel() {
   const updateSettings = useUpdatePrimarySettings();
   const [instructions, setInstructions] = useState(settings.customInstructions);
   const [personality, setPersonality] = useState<SparkyPersonality>(
-    (settings.sparkyPersonality as SparkyPersonality | undefined) ?? "forge",
+    (settings.sparkyPersonality as SparkyPersonality | undefined) ?? "coding",
   );
 
   useEffect(() => {
@@ -65,62 +57,45 @@ export function PersonalizeSettingsPanel() {
 
   return (
     <SettingsPageContainer>
-      <SettingsSection title="Personality" icon={<GemIcon className="size-3.5" />}>
-        <SettingsRow
-          title="How Sparky talks to you"
-          description="Your personality shapes Sparky's tone, depth, and interaction style across all conversations."
-        >
-          <div className="mt-2 grid grid-cols-1 gap-3 sm:grid-cols-2">
+      <SettingsSection title="Personality" icon={<SparklesIcon className="size-3.5" />}>
+        <SettingsRow description="Choose how Sparky talks to you. This sets the overall tone across all conversations.">
+          <fieldset className="mt-2 space-y-2">
+            <legend className="sr-only">Sparky personality</legend>
             {PERSONALITIES.map((p) => {
-              const Icon = p.icon;
               const selected = personality === p.id;
               return (
-                <button
+                <label
                   key={p.id}
-                  type="button"
-                  className={`flex flex-col gap-2 rounded-lg border p-4 text-left transition-all ${
+                  className={`flex cursor-pointer items-start gap-3 rounded-md border px-3 py-2.5 ${
                     selected
-                      ? "border-foreground/30 bg-accent shadow-sm"
-                      : "border-border/50 bg-transparent hover:border-border/80 hover:bg-accent/50"
+                      ? "border-foreground/30 bg-accent"
+                      : "border-border/50 hover:border-border/80 hover:bg-accent/40"
                   }`}
-                  onClick={() => {
-                    setPersonality(p.id);
-                    updateSettings({ sparkyPersonality: p.id });
-                  }}
                 >
-                  <div className="flex items-center gap-2">
-                    <Icon
-                      className={`size-4 ${
-                        selected ? "text-foreground" : "text-muted-foreground/60"
-                      }`}
-                    />
-                    <span
-                      className={`text-sm font-medium ${
-                        selected ? "text-foreground" : "text-muted-foreground/80"
-                      }`}
-                    >
-                      {p.name}
-                    </span>
-                    {selected && (
-                      <span className="ml-auto text-[11px] font-medium text-foreground/60">
-                        Active
-                      </span>
-                    )}
+                  <input
+                    type="radio"
+                    name="personality"
+                    value={p.id}
+                    checked={selected}
+                    onChange={() => {
+                      setPersonality(p.id);
+                      updateSettings({ sparkyPersonality: p.id });
+                    }}
+                    className="mt-0.5 size-3.5 accent-foreground"
+                  />
+                  <div className="flex flex-col gap-0.5">
+                    <span className="text-sm font-medium">{p.label}</span>
+                    <span className="text-xs text-muted-foreground">{p.description}</span>
                   </div>
-                  <p className="text-[13px] font-medium text-foreground/80">{p.description}</p>
-                  <p className="text-[12px] leading-relaxed text-muted-foreground">{p.detail}</p>
-                </button>
+                </label>
               );
             })}
-          </div>
+          </fieldset>
         </SettingsRow>
       </SettingsSection>
 
       <SettingsSection title="Custom instructions" icon={<SparklesIcon className="size-3.5" />}>
-        <SettingsRow
-          title="Extra guidance for every turn"
-          description="These instructions are appended to the system prompt on top of your chosen personality."
-        >
+        <SettingsRow description="Extra guidance appended to the system prompt on top of your chosen personality.">
           <div className="space-y-3 pb-4">
             <Textarea
               aria-label="Custom instructions"
