@@ -30,7 +30,7 @@ impl OpenAiProvider {
             || base_url.contains("127.0.0.1")
             || base_url.contains("[::1]");
         Self {
-            api_key: api_key.into(),
+            api_key: api_key.into().trim().to_string(),
             api_key_env: (!is_local).then(|| api_key_env.into()),
             base_url,
             client: Client::new(),

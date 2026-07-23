@@ -10,19 +10,43 @@ pub fn openai_messages(messages: &[Message]) -> Vec<Value> {
                 Some(json!({ "role": "user", "content": message.text() }))
             }
             Role::Assistant => {
-                let mut value = json!({ "role": "assistant", "content": message.text() });
+                let text = message.text();
+                let has_tool_calls = message
+                    .tool_calls
+                    .as_ref()
+                    .map(|calls| !calls.is_empty())
+                    .unwrap_or(false);
+
+                // Skip assistant messages with no text and no tool calls — they'd
+                // produce an empty "content" field that strict OpenAI-compatible
+                // endpoints (e.g. OpenCode Zen) reject with HTTP 400.
+                if text.is_empty() && !has_tool_calls {
+                    return None;
+                }
+
+                // The OpenAI API spec says content should be `null` when there are
+                // tool calls and no text, NOT an empty string. Some strict-compatible
+                // endpoints (OpenCode Zen, etc.) reject `"content": ""`.
+                let mut value = if text.is_empty() {
+                    json!({ "role": "assistant", "content": null })
+                } else {
+                    json!({ "role": "assistant", "content": text })
+                };
+
                 if let Some(tool_calls) = &message.tool_calls {
-                    value["tool_calls"] = json!(tool_calls
-                        .iter()
-                        .map(|call| json!({
-                            "id": call.id,
-                            "type": "function",
-                            "function": {
-                                "name": call.name,
-                                "arguments": call.arguments.to_string(),
-                            }
-                        }))
-                        .collect::<Vec<_>>());
+                    if !tool_calls.is_empty() {
+                        value["tool_calls"] = json!(tool_calls
+                            .iter()
+                            .map(|call| json!({
+                                "id": call.id,
+                                "type": "function",
+                                "function": {
+                                    "name": call.name,
+                                    "arguments": call.arguments.to_string(),
+                                }
+                            }))
+                            .collect::<Vec<_>>());
+                    }
                 }
                 Some(value)
             }
@@ -213,6 +237,50 @@ mod tests {
         let formatted = openai_messages(&messages);
         assert_eq!(formatted[0]["tool_calls"][0]["function"]["name"], "read");
         assert_eq!(formatted[1]["tool_call_id"], "call-1");
+    }
+
+    #[test]
+    fn openai_skips_empty_assistant_messages() {
+        let messages = vec![
+            Message::user("hello"),
+            // An assistant message with no text and no tool_calls — should be skipped
+            Message::assistant("", None::<Vec<crate::types::ToolCall>>),
+            Message::assistant("hi there", None),
+        ];
+
+        let formatted = openai_messages(&messages);
+
+        // The empty assistant should be filtered out: user -> assistant
+        assert_eq!(formatted.len(), 2);
+        assert_eq!(formatted[0]["role"], "user");
+        assert_eq!(formatted[1]["role"], "assistant");
+        assert_eq!(formatted[1]["content"], "hi there");
+    }
+
+    #[test]
+    fn openai_uses_null_content_for_assistant_with_only_tool_calls() {
+        let messages = vec![
+            Message::user("read a file"),
+            Message::assistant(
+                "",
+                Some(vec![crate::types::ToolCall {
+                    id: "call-1".to_string(),
+                    name: "read".to_string(),
+                    arguments: json!({"path": "README.md"}),
+                }]),
+            ),
+        ];
+
+        let formatted = openai_messages(&messages);
+
+        assert_eq!(formatted.len(), 2);
+        assert_eq!(formatted[1]["role"], "assistant");
+        // Content should be null, not empty string
+        assert!(formatted[1]["content"].is_null());
+        assert_eq!(
+            formatted[1]["tool_calls"][0]["function"]["name"],
+            "read"
+        );
     }
 
     #[test]

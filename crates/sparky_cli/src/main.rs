@@ -70,9 +70,9 @@ fn write_json_line(value: serde_json::Value) {
 }
 
 fn required_api_key(variable: &str) -> anyhow::Result<String> {
-    let value = env::var(variable).unwrap_or_default();
+    let value = env::var(variable).unwrap_or_default().trim().to_string();
     anyhow::ensure!(
-        !value.trim().is_empty(),
+        !value.is_empty(),
         "ERROR: {} environment variable is not set. Set it before running sparky.",
         variable
     );
