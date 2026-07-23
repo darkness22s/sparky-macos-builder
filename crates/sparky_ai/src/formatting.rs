@@ -55,18 +55,34 @@ pub fn openai_tools(tools: &[ToolParamSchema]) -> Vec<Value> {
 
 pub fn anthropic_messages(messages: &[Message]) -> (String, Vec<Value>) {
     let mut system = String::new();
-    let mut formatted = Vec::new();
+    let mut formatted: Vec<Value> = Vec::new();
+
+    // Temporary accumulator for consecutive tool results
+    let mut pending_tool_results: Vec<Value> = Vec::new();
+
+    fn flush_tool_results(formatted: &mut Vec<Value>, results: &mut Vec<Value>) {
+        if results.is_empty() {
+            return;
+        }
+        formatted.push(json!({
+            "role": "user",
+            "content": std::mem::take(results),
+        }));
+    }
 
     for message in messages {
         match &message.role {
             Role::System => {
+                flush_tool_results(&mut formatted, &mut pending_tool_results);
                 system.push_str(&message.text());
                 system.push('\n');
             }
             Role::User | Role::Custom(_) => {
+                flush_tool_results(&mut formatted, &mut pending_tool_results);
                 formatted.push(json!({ "role": "user", "content": message.text() }));
             }
             Role::Assistant => {
+                flush_tool_results(&mut formatted, &mut pending_tool_results);
                 let mut content = Vec::new();
                 if !message.text().is_empty() {
                     content.push(json!({ "type": "text", "text": message.text() }));
@@ -79,23 +95,26 @@ pub fn anthropic_messages(messages: &[Message]) -> (String, Vec<Value>) {
                         "input": call.arguments,
                     }));
                 }
-                formatted.push(json!({ "role": "assistant", "content": content }));
+                // Skip assistant messages with no text and no tool calls — empty content
+                // would cause Anthropic to reject the request with HTTP 400.
+                if !content.is_empty() {
+                    formatted.push(json!({ "role": "assistant", "content": content }));
+                }
             }
             Role::Tool => {
                 if let Some(result) = &message.tool_result {
-                    formatted.push(json!({
-                        "role": "user",
-                        "content": [{
-                            "type": "tool_result",
-                            "tool_use_id": result.tool_call_id,
-                            "content": result.output,
-                            "is_error": result.is_error,
-                        }]
+                    pending_tool_results.push(json!({
+                        "type": "tool_result",
+                        "tool_use_id": result.tool_call_id,
+                        "content": result.output,
+                        "is_error": result.is_error,
                     }));
                 }
             }
         }
     }
+
+    flush_tool_results(&mut formatted, &mut pending_tool_results);
 
     (system.trim().to_string(), formatted)
 }
@@ -194,5 +213,62 @@ mod tests {
         let formatted = openai_messages(&messages);
         assert_eq!(formatted[0]["tool_calls"][0]["function"]["name"], "read");
         assert_eq!(formatted[1]["tool_call_id"], "call-1");
+    }
+
+    #[test]
+    fn anthropic_merges_consecutive_tool_results() {
+        let messages = vec![
+            Message::user("read two files"),
+            Message::assistant(
+                "",
+                Some(vec![
+                    crate::types::ToolCall {
+                        id: "toolu_1".to_string(),
+                        name: "read".to_string(),
+                        arguments: json!({ "path": "a.txt" }),
+                    },
+                    crate::types::ToolCall {
+                        id: "toolu_2".to_string(),
+                        name: "read".to_string(),
+                        arguments: json!({ "path": "b.txt" }),
+                    },
+                ]),
+            ),
+            Message::tool_result("toolu_1", "contents of a", false),
+            Message::tool_result("toolu_2", "contents of b", false),
+            Message::assistant("Here are both files.", None),
+        ];
+
+        let (_system, formatted) = anthropic_messages(&messages);
+
+        // Should have: user, assistant (with 2 tool_use), user (1 with 2 tool_results merged), assistant
+        assert_eq!(formatted.len(), 4);
+
+        // The third message should be a single user message with TWO tool_result blocks
+        assert_eq!(formatted[2]["role"], "user");
+        let content = formatted[2]["content"].as_array().unwrap();
+        assert_eq!(content.len(), 2);
+        assert_eq!(content[0]["type"], "tool_result");
+        assert_eq!(content[0]["tool_use_id"], "toolu_1");
+        assert_eq!(content[1]["type"], "tool_result");
+        assert_eq!(content[1]["tool_use_id"], "toolu_2");
+    }
+
+    #[test]
+    fn anthropic_skips_empty_assistant_content() {
+        let messages = vec![
+            Message::user("hello"),
+            // An assistant message with no text and no tool_calls — should be skipped
+            Message::assistant("", None::<Vec<crate::types::ToolCall>>),
+            Message::assistant("hi there", None),
+        ];
+
+        let (_system, formatted) = anthropic_messages(&messages);
+
+        // The empty assistant should be filtered out: user -> assistant
+        assert_eq!(formatted.len(), 2);
+        assert_eq!(formatted[0]["role"], "user");
+        assert_eq!(formatted[1]["role"], "assistant");
+        assert_eq!(formatted[1]["content"][0]["text"], "hi there");
     }
 }
