@@ -1,5 +1,5 @@
 pub mod manager;
 pub mod types;
 
-pub use manager::SessionManager;
+pub use manager::{SessionManager, SharedSessionManager};
 pub use types::*;

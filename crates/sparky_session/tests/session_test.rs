@@ -140,3 +140,43 @@ async fn compaction_trims_memory_and_rebuilds_summary_plus_kept_messages() {
     );
     assert_eq!(reloaded_messages[3].text(), "after compaction");
 }
+
+#[tokio::test]
+async fn concurrent_managers_append_complete_json_lines() {
+    let dir = tempdir().unwrap();
+    let cwd = dir.path().to_str().unwrap();
+    let session = SessionManager::create_new(cwd, None).await.unwrap();
+    let session_id = session.session_id().to_string();
+    let session_file = session.session_file().to_path_buf();
+    drop(session);
+
+    let mut first = SessionManager::load(cwd, &session_id).await.unwrap();
+    let mut second = SessionManager::load(cwd, &session_id).await.unwrap();
+    let (first_result, second_result) = tokio::join!(
+        async {
+            for index in 0..50 {
+                first
+                    .append_message(Message::user(format!("first-{index}")))
+                    .await?;
+            }
+            anyhow::Ok(())
+        },
+        async {
+            for index in 0..50 {
+                second
+                    .append_message(Message::user(format!("second-{index}")))
+                    .await?;
+            }
+            anyhow::Ok(())
+        }
+    );
+    first_result.unwrap();
+    second_result.unwrap();
+
+    let content = tokio::fs::read_to_string(session_file).await.unwrap();
+    let lines: Vec<_> = content.lines().collect();
+    assert_eq!(lines.len(), 101);
+    for line in lines {
+        serde_json::from_str::<serde_json::Value>(line).unwrap();
+    }
+}

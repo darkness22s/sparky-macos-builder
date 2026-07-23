@@ -2,9 +2,50 @@ use crate::types::{SessionEntry, SessionHeader, CURRENT_SESSION_VERSION};
 use sparky_ai::Message;
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex as StdMutex, OnceLock, Weak};
 use tokio::fs::{self, OpenOptions};
 use tokio::io::AsyncWriteExt;
+use tokio::sync::Mutex as AsyncMutex;
 use uuid::Uuid;
+
+pub type SharedSessionManager = Arc<AsyncMutex<SessionManager>>;
+
+type SessionFileLock = Arc<AsyncMutex<()>>;
+type WeakSessionFileLock = Weak<AsyncMutex<()>>;
+
+fn session_locks() -> &'static StdMutex<HashMap<PathBuf, WeakSessionFileLock>> {
+    static LOCKS: OnceLock<StdMutex<HashMap<PathBuf, WeakSessionFileLock>>> = OnceLock::new();
+    LOCKS.get_or_init(|| StdMutex::new(HashMap::new()))
+}
+
+fn normalized_lock_path(path: &Path) -> PathBuf {
+    if let Ok(canonical) = std::fs::canonicalize(path) {
+        return canonical;
+    }
+    if let Some(parent) = path.parent() {
+        if let Ok(canonical_parent) = std::fs::canonicalize(parent) {
+            if let Some(file_name) = path.file_name() {
+                return canonical_parent.join(file_name);
+            }
+        }
+    }
+    path.to_path_buf()
+}
+
+fn session_file_lock(path: &Path) -> SessionFileLock {
+    let key = normalized_lock_path(path);
+    let mut locks = session_locks()
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner());
+    locks.retain(|_, lock| lock.strong_count() > 0);
+    if let Some(lock) = locks.get(&key).and_then(Weak::upgrade) {
+        return lock;
+    }
+
+    let lock = Arc::new(AsyncMutex::new(()));
+    locks.insert(key, Arc::downgrade(&lock));
+    lock
+}
 
 pub struct SessionManager {
     session_file: PathBuf,
@@ -13,6 +54,7 @@ pub struct SessionManager {
     by_id: HashMap<String, SessionEntry>,
     leaf_id: Option<String>,
     first_kept_entry_id: Option<String>,
+    file_lock: SessionFileLock,
 }
 
 impl SessionManager {
@@ -23,6 +65,7 @@ impl SessionManager {
         let id = Uuid::new_v4().to_string();
         let filename = format!("{}.jsonl", id);
         let session_file = session_dir.join(filename);
+        let file_lock = session_file_lock(&session_file);
 
         let header = SessionHeader {
             r#type: "session".to_string(),
@@ -33,16 +76,19 @@ impl SessionManager {
             parent_session,
         };
 
-        let mut file = OpenOptions::new()
-            .create(true)
-            .write(true)
-            .truncate(true)
-            .open(&session_file)
-            .await?;
+        {
+            let _guard = file_lock.lock().await;
+            let mut file = OpenOptions::new()
+                .create(true)
+                .write(true)
+                .truncate(true)
+                .open(&session_file)
+                .await?;
 
-        let header_str = serde_json::to_string(&header)?;
-        file.write_all(format!("{}\n", header_str).as_bytes())
-            .await?;
+            let header_str = serde_json::to_string(&header)?;
+            file.write_all(format!("{}\n", header_str).as_bytes())
+                .await?;
+        }
 
         Ok(Self {
             session_file,
@@ -51,6 +97,7 @@ impl SessionManager {
             by_id: HashMap::new(),
             leaf_id: None,
             first_kept_entry_id: None,
+            file_lock,
         })
     }
 
@@ -62,14 +109,18 @@ impl SessionManager {
             .join(".sparky")
             .join("sessions")
             .join(format!("{}.jsonl", normalized_id));
-        let content = fs::read_to_string(&session_file).await.map_err(|error| {
-            anyhow::anyhow!(
-                "Unable to resume Sparky session '{}' from '{}': {}",
-                normalized_id,
-                session_file.display(),
-                error
-            )
-        })?;
+        let file_lock = session_file_lock(&session_file);
+        let content = {
+            let _guard = file_lock.lock().await;
+            fs::read_to_string(&session_file).await.map_err(|error| {
+                anyhow::anyhow!(
+                    "Unable to resume Sparky session '{}' from '{}': {}",
+                    normalized_id,
+                    session_file.display(),
+                    error
+                )
+            })?
+        };
         let mut lines = content.lines();
         let header_line = lines
             .next()
@@ -122,6 +173,7 @@ impl SessionManager {
             by_id,
             leaf_id,
             first_kept_entry_id: first_kept_entry_id.clone(),
+            file_lock,
         };
 
         if let Some(first_kept_entry_id) = first_kept_entry_id {
@@ -132,14 +184,17 @@ impl SessionManager {
     }
 
     pub async fn append_entry(&mut self, entry: SessionEntry) -> anyhow::Result<()> {
-        let line = serde_json::to_string(&entry)?;
+        let line = format!("{}\n", serde_json::to_string(&entry)?);
+        let file_lock = Arc::clone(&self.file_lock);
+        let _guard = file_lock.lock().await;
         let mut file = OpenOptions::new()
             .create(true)
             .append(true)
             .open(&self.session_file)
             .await?;
 
-        file.write_all(format!("{}\n", line).as_bytes()).await?;
+        file.write_all(line.as_bytes()).await?;
+        file.flush().await?;
         if let SessionEntry::Compaction {
             first_kept_entry_id,
             ..
@@ -308,6 +363,8 @@ impl SessionManager {
     }
 
     pub async fn save(&self) -> anyhow::Result<()> {
+        let file_lock = Arc::clone(&self.file_lock);
+        let _guard = file_lock.lock().await;
         let file = OpenOptions::new()
             .create(true)
             .append(true)
@@ -315,5 +372,9 @@ impl SessionManager {
             .await?;
         file.sync_all().await?;
         Ok(())
+    }
+
+    pub fn into_shared(self) -> SharedSessionManager {
+        Arc::new(AsyncMutex::new(self))
     }
 }
