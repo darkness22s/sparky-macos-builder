@@ -189,78 +189,111 @@ async fn main() -> anyhow::Result<()> {
 
     let agent_loop = AgentLoop::new(provider, tool_registry, event_bus, loop_options);
 
-    if let Some(user_prompt) = cli.prompt {
-        if !cli.json && !cli.json_stream {
-            println!("\nUser Prompt: {}\n", user_prompt);
+    let interrupted = tokio::select! {
+        result = async {
+            if let Some(user_prompt) = cli.prompt.as_deref() {
+                if !cli.json && !cli.json_stream {
+                    println!("\nUser Prompt: {}\n", user_prompt);
+                }
+                let result = if cli.json_stream {
+                    agent_loop
+                        .run_turn_streaming(user_prompt, &mut session, |event| match event {
+                            AssistantMessageEvent::TextDelta(delta) => {
+                                write_json_line(serde_json::json!({ "type": "delta", "delta": delta }))
+                            }
+                            AssistantMessageEvent::ThinkingDelta(delta) => write_json_line(
+                                serde_json::json!({ "type": "thinking_delta", "delta": delta }),
+                            ),
+                            _ => {}
+                        })
+                        .await?
+                } else {
+                    agent_loop.run_turn(user_prompt, &mut session).await?
+                };
+                if cli.json_stream {
+                    write_json_line(serde_json::json!({
+                        "type": "result",
+                        "response": result,
+                        "sessionId": session.session_id(),
+                    }));
+                } else if cli.json {
+                    println!(
+                        "{}",
+                        serde_json::json!({
+                            "response": result,
+                            "sessionId": session.session_id(),
+                        })
+                    );
+                } else {
+                    println!("\nSparky Response:\n{}", result);
+                }
+            } else {
+                if !cli.json && !cli.json_stream {
+                    println!("\nNo prompt supplied. Running default Sparky status check...\n");
+                }
+                let default_prompt = "Summarize your available tools and environment.";
+                let result = if cli.json_stream {
+                    agent_loop
+                        .run_turn_streaming(default_prompt, &mut session, |event| match event {
+                            AssistantMessageEvent::TextDelta(delta) => {
+                                write_json_line(serde_json::json!({ "type": "delta", "delta": delta }))
+                            }
+                            AssistantMessageEvent::ThinkingDelta(delta) => write_json_line(
+                                serde_json::json!({ "type": "thinking_delta", "delta": delta }),
+                            ),
+                            _ => {}
+                        })
+                        .await?
+                } else {
+                    agent_loop.run_turn(default_prompt, &mut session).await?
+                };
+                if cli.json_stream {
+                    write_json_line(serde_json::json!({
+                        "type": "result",
+                        "response": result,
+                        "sessionId": session.session_id(),
+                    }));
+                } else if cli.json {
+                    println!(
+                        "{}",
+                        serde_json::json!({
+                            "response": result,
+                            "sessionId": session.session_id(),
+                        })
+                    );
+                } else {
+                    println!("\nSparky Response:\n{}", result);
+                }
+            }
+            Ok::<(), anyhow::Error>(())
+        } => {
+            result?;
+            false
         }
-        let result = if cli.json_stream {
-            agent_loop
-                .run_turn_streaming(&user_prompt, &mut session, |event| match event {
-                    AssistantMessageEvent::TextDelta(delta) => {
-                        write_json_line(serde_json::json!({ "type": "delta", "delta": delta }))
-                    }
-                    AssistantMessageEvent::ThinkingDelta(delta) => write_json_line(
-                        serde_json::json!({ "type": "thinking_delta", "delta": delta }),
-                    ),
-                    _ => {}
-                })
-                .await?
-        } else {
-            agent_loop.run_turn(&user_prompt, &mut session).await?
-        };
+        signal = tokio::signal::ctrl_c() => {
+            signal?;
+            true
+        }
+    };
+
+    if interrupted {
+        session.save().await?;
         if cli.json_stream {
             write_json_line(serde_json::json!({
-                "type": "result",
-                "response": result,
+                "type": "shutdown",
+                "message": "Interrupt received; session saved.",
                 "sessionId": session.session_id(),
             }));
         } else if cli.json {
-            println!(
-                "{}",
-                serde_json::json!({
-                    "response": result,
-                    "sessionId": session.session_id(),
-                })
+            eprintln!(
+                "Interrupt received; session {} saved.",
+                session.session_id()
             );
         } else {
-            println!("\nSparky Response:\n{}", result);
-        }
-    } else {
-        if !cli.json && !cli.json_stream {
-            println!("\nNo prompt supplied. Running default Sparky status check...\n");
-        }
-        let default_prompt = "Summarize your available tools and environment.";
-        let result = if cli.json_stream {
-            agent_loop
-                .run_turn_streaming(default_prompt, &mut session, |event| match event {
-                    AssistantMessageEvent::TextDelta(delta) => {
-                        write_json_line(serde_json::json!({ "type": "delta", "delta": delta }))
-                    }
-                    AssistantMessageEvent::ThinkingDelta(delta) => write_json_line(
-                        serde_json::json!({ "type": "thinking_delta", "delta": delta }),
-                    ),
-                    _ => {}
-                })
-                .await?
-        } else {
-            agent_loop.run_turn(default_prompt, &mut session).await?
-        };
-        if cli.json_stream {
-            write_json_line(serde_json::json!({
-                "type": "result",
-                "response": result,
-                "sessionId": session.session_id(),
-            }));
-        } else if cli.json {
             println!(
-                "{}",
-                serde_json::json!({
-                    "response": result,
-                    "sessionId": session.session_id(),
-                })
+                "\nInterrupt received. Session {} saved. Exiting gracefully.",
+                session.session_id()
             );
-        } else {
-            println!("\nSparky Response:\n{}", result);
         }
     }
 

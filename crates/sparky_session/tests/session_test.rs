@@ -29,6 +29,7 @@ async fn test_session_manager_flow() {
     assert_eq!(messages.len(), 2);
     assert_eq!(messages[0].text(), "Hello Sparky");
     assert_eq!(messages[1].text(), "Hello! How can I help you?");
+    session.save().await.unwrap();
 }
 
 #[tokio::test]

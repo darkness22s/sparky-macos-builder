@@ -306,4 +306,14 @@ impl SessionManager {
     pub fn session_id(&self) -> &str {
         &self.header.id
     }
+
+    pub async fn save(&self) -> anyhow::Result<()> {
+        let file = OpenOptions::new()
+            .create(true)
+            .append(true)
+            .open(&self.session_file)
+            .await?;
+        file.sync_all().await?;
+        Ok(())
+    }
 }
