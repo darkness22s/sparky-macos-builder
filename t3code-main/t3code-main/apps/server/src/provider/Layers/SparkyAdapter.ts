@@ -1,5 +1,5 @@
 // @effect-diagnostics nodeBuiltinImport:off globalDate:off globalDateInEffect:off
-import { spawn } from "node:child_process";
+import { spawn, execSync } from "node:child_process";
 import { createHash, randomUUID } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -300,6 +300,43 @@ export function readSparkySessionBinding(cwd: string, threadId: string): string 
   }
 }
 
+/** Ensure .sparky/ is gitignored and remove from git index if already tracked. */
+function ensureGitignoreAndUntrack(cwd: string): void {
+  const gitignorePath = join(cwd, ".gitignore");
+  const sparkyEntry = "/.sparky/";
+
+  let content: string;
+  try {
+    content = readFileSync(gitignorePath, "utf8");
+  } catch {
+    // No .gitignore yet — create one.
+    writeFileSync(gitignorePath, `${sparkyEntry}\n`, "utf8");
+    return;
+  }
+
+  const hasEntry = content.split("\n").some((line) => {
+    const trimmed = line.trim();
+    return (
+      trimmed === sparkyEntry ||
+      trimmed === "/.sparky" ||
+      trimmed === ".sparky/" ||
+      trimmed === ".sparky"
+    );
+  });
+
+  if (!hasEntry) {
+    writeFileSync(gitignorePath, `${content.trimEnd()}\n${sparkyEntry}\n`, "utf8");
+  }
+
+  // If .sparky/ was already tracked, remove it from the git index so the
+  // gitignore entry takes effect and session files stop polluting diffs.
+  try {
+    execSync("git rm --cached -r --quiet .sparky/", { cwd, stdio: "ignore" });
+  } catch {
+    // Either not a git repo, or .sparky/ wasn't tracked — both fine.
+  }
+}
+
 export function writeSparkySessionBinding(cwd: string, threadId: string, sessionId: string): void {
   if (!usableSparkySessionId(cwd, sessionId)) {
     throw new Error(`Cannot bind missing Sparky session '${sessionId}'.`);
@@ -307,6 +344,7 @@ export function writeSparkySessionBinding(cwd: string, threadId: string, session
   const bindingDirectory = join(cwd, ".sparky", "t3-sessions");
   const bindingFile = sessionBindingFile(cwd, threadId);
   mkdirSync(bindingDirectory, { recursive: true });
+  ensureGitignoreAndUntrack(cwd);
   const temporaryFile = `${bindingFile}.${process.pid}.${randomUUID()}.tmp`;
   writeFileSync(
     temporaryFile,

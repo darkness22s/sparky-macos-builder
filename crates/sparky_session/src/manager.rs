@@ -5,6 +5,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex as StdMutex, OnceLock, Weak};
 use tokio::fs::{self, OpenOptions};
 use tokio::io::AsyncWriteExt;
+use tokio::process::Command;
 use tokio::sync::Mutex as AsyncMutex;
 use uuid::Uuid;
 
@@ -49,58 +50,60 @@ fn session_file_lock(path: &Path) -> SessionFileLock {
 
 /// Gitignore entries that should never be tracked (session files, runtime
 /// data, etc. that change on every agent turn).
-const GITIGNORE_ENTRIES: &[&str] = &["/.sparky/", "/t3-sessions/"];
+const GITIGNORE_ENTRIES: &[&str] = &["/.sparky/"];
 
 /// Ensure session/runtime directories are listed in the project's `.gitignore`
 /// so they don't randomly show up in git diffs when an agent turn writes
-/// messages to disk.
-///
-/// If a session directory is already tracked by git (e.g. it was committed
-/// before this fix), gitignore won't help — the user needs to run:
-///   git rm --cached -r .sparky/ t3-sessions/
+/// messages to disk. Also checks whether any of these dirs are already tracked
+/// by git and removes them from the index via `git rm --cached` so the
+/// gitignore entry actually takes effect.
 async fn ensure_session_dirs_gitignored(cwd: &str) -> anyhow::Result<()> {
     let gitignore_path = Path::new(cwd).join(".gitignore");
 
     let content = match fs::read_to_string(&gitignore_path).await {
         Ok(content) => content,
         Err(_) if !gitignore_path.exists() => {
-            // No .gitignore yet — create one with sparky + t3 entries.
-            let mut entries = String::new();
-            for entry in GITIGNORE_ENTRIES {
-                entries.push_str(entry);
-                entries.push('\n');
-            }
-            fs::write(&gitignore_path, entries).await?;
+            // No .gitignore yet — create one with sparky entry.
+            fs::write(
+                &gitignore_path,
+                format!("{}\n", GITIGNORE_ENTRIES[0]),
+            )
+            .await?;
             return Ok(());
         }
         Err(e) => return Err(e.into()),
     };
 
-    let mut missing = Vec::new();
-    for entry in GITIGNORE_ENTRIES {
-        let found = content.lines().any(|line| {
-            let trimmed = line.trim();
-            trimmed == *entry
-                || trimmed == entry.trim_end_matches('/')
-                || trimmed == entry.strip_prefix('/').unwrap_or(entry).trim_end_matches('/')
-        });
-        if !found {
-            missing.push(*entry);
-        }
+    let needs_entry = !content.lines().any(|line| {
+        let trimmed = line.trim();
+        trimmed == GITIGNORE_ENTRIES[0]
+            || trimmed == "/.sparky"
+            || trimmed == ".sparky/"
+            || trimmed == ".sparky"
+    });
+
+    if needs_entry {
+        let mut file = OpenOptions::new()
+            .append(true)
+            .open(&gitignore_path)
+            .await?;
+        file.write_all(format!("{}\n", GITIGNORE_ENTRIES[0]).as_bytes())
+            .await?;
+        file.flush().await?;
     }
 
-    if missing.is_empty() {
-        return Ok(());
+    // Remove any already-tracked sparky session files from git's index.
+    // .gitignore only affects untracked files; tracked files need explicit
+    // removal from the index to stop showing up in diffs.
+    let sparky_path = Path::new(cwd).join(".sparky");
+    if sparky_path.exists() {
+        let _ = Command::new("git")
+            .args(["rm", "--cached", "-r", "--quiet", ".sparky/"])
+            .current_dir(cwd)
+            .output()
+            .await;
     }
 
-    let mut file = OpenOptions::new()
-        .append(true)
-        .open(&gitignore_path)
-        .await?;
-    for entry in &missing {
-        file.write_all(format!("{}\n", entry).as_bytes()).await?;
-    }
-    file.flush().await?;
     Ok(())
 }
 
