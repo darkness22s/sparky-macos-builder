@@ -130,7 +130,7 @@ impl SessionManager {
     }
 
     pub async fn append_message(&mut self, message: Message) -> anyhow::Result<String> {
-        let entry_id = Uuid::new_v4().to_string()[..8].to_string();
+        let entry_id = Uuid::new_v4().to_string();
         let entry = SessionEntry::Message {
             id: entry_id.clone(),
             parent_id: self.leaf_id.clone(),

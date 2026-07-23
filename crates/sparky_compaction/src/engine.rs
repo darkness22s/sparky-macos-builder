@@ -84,7 +84,7 @@ impl CompactionEngine {
         let summary_text = summary_msg.text();
 
         let compaction_entry = SessionEntry::Compaction {
-            id: Uuid::new_v4().to_string()[..8].to_string(),
+            id: Uuid::new_v4().to_string(),
             parent_id: None,
             timestamp: chrono::Utc::now().to_rfc3339(),
             summary: summary_text,

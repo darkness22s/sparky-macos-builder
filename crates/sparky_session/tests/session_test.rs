@@ -20,6 +20,10 @@ async fn test_session_manager_flow() {
         .unwrap();
 
     assert_ne!(id1, id2);
+    assert_eq!(id1.len(), 36);
+    assert_eq!(id2.len(), 36);
+    assert_eq!(uuid::Uuid::parse_str(&id1).unwrap().to_string(), id1);
+    assert_eq!(uuid::Uuid::parse_str(&id2).unwrap().to_string(), id2);
 
     let messages = session.build_context_messages();
     assert_eq!(messages.len(), 2);
