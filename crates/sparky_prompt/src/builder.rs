@@ -1,6 +1,6 @@
+use ignore::WalkBuilder;
 use std::path::Path;
 use tokio::fs;
-use walkdir::WalkDir;
 
 pub struct Skill {
     pub name: String,
@@ -48,23 +48,20 @@ impl PromptBuilder {
     pub async fn load_context_files(&self) -> Vec<ContextFile> {
         let mut files = Vec::new();
 
-        let agents_md = Path::new(&self.cwd).join("AGENTS.md");
-        if agents_md.exists() {
-            if let Ok(content) = fs::read_to_string(&agents_md).await {
-                files.push(ContextFile {
-                    path: "AGENTS.md".to_string(),
-                    content,
-                });
-            }
-        }
-
-        let sparky_agents = Path::new(&self.cwd).join(".sparky").join("AGENTS.md");
-        if sparky_agents.exists() {
-            if let Ok(content) = fs::read_to_string(&sparky_agents).await {
-                files.push(ContextFile {
-                    path: ".sparky/AGENTS.md".to_string(),
-                    content,
-                });
+        for (path, relative) in self.project_files() {
+            let is_known_context = matches!(
+                relative.as_str(),
+                "AGENTS.md" | ".cursorrules" | ".claude.md" | ".codex/instructions.md"
+            );
+            let is_sparky_markdown = relative.ends_with(".md")
+                && (relative.starts_with(".sparky/") || relative.contains("/.sparky/"));
+            if is_known_context || is_sparky_markdown {
+                if let Ok(content) = fs::read_to_string(&path).await {
+                    files.push(ContextFile {
+                        path: relative,
+                        content,
+                    });
+                }
             }
         }
 
@@ -73,29 +70,61 @@ impl PromptBuilder {
 
     pub async fn load_skills(&self) -> Vec<Skill> {
         let mut skills = Vec::new();
-        let skills_dir = Path::new(&self.cwd).join(".sparky").join("skills");
 
-        if skills_dir.exists() {
-            for entry in WalkDir::new(&skills_dir).into_iter().filter_map(|e| e.ok()) {
-                if entry.file_type().is_file() {
-                    let path = entry.path();
-                    if let Ok(content) = fs::read_to_string(path).await {
-                        let name = path
-                            .file_stem()
-                            .and_then(|s| s.to_str())
-                            .unwrap_or("")
-                            .to_string();
-                        skills.push(Skill {
-                            name: name.clone(),
-                            description: format!("Skill {}", name),
-                            content,
-                        });
-                    }
+        for (path, relative) in self.project_files() {
+            let is_skill =
+                relative.starts_with(".sparky/skills/") || relative.contains("/.sparky/skills/");
+            if is_skill {
+                if let Ok(content) = fs::read_to_string(&path).await {
+                    let name = path
+                        .file_stem()
+                        .and_then(|stem| stem.to_str())
+                        .unwrap_or("")
+                        .to_string();
+                    skills.push(Skill {
+                        name: name.clone(),
+                        description: format!("Skill {}", name),
+                        content,
+                    });
                 }
             }
         }
 
         skills
+    }
+
+    fn project_files(&self) -> Vec<(std::path::PathBuf, String)> {
+        let root = Path::new(&self.cwd);
+        let mut files: Vec<_> = WalkBuilder::new(root)
+            .hidden(false)
+            .git_ignore(true)
+            .git_global(true)
+            .git_exclude(true)
+            .filter_entry(|entry| {
+                !matches!(
+                    entry.file_name().to_str(),
+                    Some(".git" | "target" | "node_modules")
+                )
+            })
+            .build()
+            .filter_map(Result::ok)
+            .filter(|entry| {
+                entry
+                    .file_type()
+                    .is_some_and(|file_type| file_type.is_file())
+            })
+            .filter_map(|entry| {
+                let path = entry.into_path();
+                let relative = path
+                    .strip_prefix(root)
+                    .ok()?
+                    .to_string_lossy()
+                    .replace('\\', "/");
+                Some((path, relative))
+            })
+            .collect();
+        files.sort_by(|left, right| left.1.cmp(&right.1));
+        files
     }
 
     pub async fn build(&self) -> String {
