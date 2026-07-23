@@ -256,10 +256,6 @@ impl SessionManager {
                         summary
                     )));
                 }
-                SessionEntry::BranchSummary { summary, .. } => {
-                    messages.push(Message::system(format!("[Branch Summary]: {}", summary)));
-                }
-                _ => {}
             }
         }
 
@@ -299,13 +295,7 @@ impl SessionManager {
             SessionEntry::CustomMessage { content, .. } => {
                 messages.push(Message::user(content.clone()));
             }
-            SessionEntry::BranchSummary { summary, .. } => {
-                messages.push(Message::system(format!("[Branch Summary]: {}", summary)));
-            }
-            SessionEntry::Compaction { .. }
-            | SessionEntry::ModelChange { .. }
-            | SessionEntry::ThinkingLevelChange { .. }
-            | SessionEntry::Custom { .. } => {}
+            SessionEntry::Compaction { .. } => {}
         }
     }
 

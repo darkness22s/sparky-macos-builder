@@ -31,33 +31,6 @@ pub enum SessionEntry {
         first_kept_entry_id: String,
         tokens_before: u32,
     },
-    BranchSummary {
-        id: String,
-        parent_id: Option<String>,
-        timestamp: String,
-        from_id: String,
-        summary: String,
-    },
-    ModelChange {
-        id: String,
-        parent_id: Option<String>,
-        timestamp: String,
-        provider: String,
-        model_id: String,
-    },
-    ThinkingLevelChange {
-        id: String,
-        parent_id: Option<String>,
-        timestamp: String,
-        thinking_level: String,
-    },
-    Custom {
-        id: String,
-        parent_id: Option<String>,
-        timestamp: String,
-        custom_type: String,
-        data: serde_json::Value,
-    },
     CustomMessage {
         id: String,
         parent_id: Option<String>,
@@ -73,10 +46,6 @@ impl SessionEntry {
         match self {
             Self::Message { id, .. }
             | Self::Compaction { id, .. }
-            | Self::BranchSummary { id, .. }
-            | Self::ModelChange { id, .. }
-            | Self::ThinkingLevelChange { id, .. }
-            | Self::Custom { id, .. }
             | Self::CustomMessage { id, .. } => id,
         }
     }
@@ -85,10 +54,6 @@ impl SessionEntry {
         match self {
             Self::Message { parent_id, .. }
             | Self::Compaction { parent_id, .. }
-            | Self::BranchSummary { parent_id, .. }
-            | Self::ModelChange { parent_id, .. }
-            | Self::ThinkingLevelChange { parent_id, .. }
-            | Self::Custom { parent_id, .. }
             | Self::CustomMessage { parent_id, .. } => parent_id.as_deref(),
         }
     }
