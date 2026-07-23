@@ -1,0 +1,254 @@
+// @effect-diagnostics nodeBuiltinImport:off globalDate:off globalDateInEffect:off
+import { existsSync } from "node:fs";
+
+import {
+  ProviderDriverKind,
+  TextGenerationError,
+  type ProviderInstanceId,
+  type ServerProvider,
+} from "@t3tools/contracts";
+import * as Effect from "effect/Effect";
+import * as PubSub from "effect/PubSub";
+import * as Ref from "effect/Ref";
+import * as Schema from "effect/Schema";
+import * as Stream from "effect/Stream";
+
+import type * as TextGeneration from "../../textGeneration/TextGeneration.ts";
+import { makeManualOnlyProviderMaintenanceCapabilities } from "../providerMaintenance.ts";
+import { mergeProviderInstanceEnvironment } from "../ProviderInstanceEnvironment.ts";
+import {
+  defaultProviderContinuationIdentity,
+  type ProviderDriver,
+  type ProviderInstance,
+} from "../ProviderDriver.ts";
+import { makeSparkyAdapter, runSparkyTextGeneration } from "../Layers/SparkyAdapter.ts";
+import { discoverSparkyModels, type SparkyModelDiscovery } from "./SparkyModelCatalog.ts";
+import { ServerSettingsService } from "../../serverSettings.ts";
+
+const DRIVER_KIND = ProviderDriverKind.make("sparky");
+
+const SparkySettings = Schema.Struct({
+  binaryPath: Schema.String.pipe(Schema.withDecodingDefault(Effect.succeed(""))),
+});
+type SparkySettings = typeof SparkySettings.Type;
+
+function makeSnapshot(input: {
+  readonly instanceId: ProviderInstanceId;
+  readonly displayName: string;
+  readonly accentColor?: string | undefined;
+  readonly continuationKey: string;
+  readonly enabled: boolean;
+  readonly binaryInstalled: boolean;
+  readonly binaryPath: string;
+  readonly discovery: SparkyModelDiscovery;
+}): ServerProvider {
+  const { discovery } = input;
+  const hasModels = discovery.models.length > 0;
+  const hasDiscoveryErrors = discovery.errors.length > 0;
+  const message = !input.binaryInstalled
+    ? `Sparky runtime was not found at ${input.binaryPath}.`
+    : discovery.configuredProviderCount === 0
+      ? "Add an OpenAI, Anthropic, Google, or OpenCode Zen API key in Models."
+      : hasDiscoveryErrors
+        ? `Model refresh failed for ${discovery.errors.join("; ")}. Check the API key and your connection.`
+        : !hasModels
+          ? "The configured providers returned no compatible models."
+          : undefined;
+
+  return {
+    instanceId: input.instanceId,
+    driver: DRIVER_KIND,
+    displayName: input.displayName,
+    ...(input.accentColor ? { accentColor: input.accentColor } : {}),
+    continuation: { groupKey: input.continuationKey },
+    showInteractionModeToggle: false,
+    requiresNewThreadForModelChange: false,
+    enabled: input.enabled,
+    installed: input.binaryInstalled,
+    version: "0.1.0",
+    status: !input.enabled
+      ? "disabled"
+      : !input.binaryInstalled
+        ? "error"
+        : hasModels
+          ? "ready"
+          : "warning",
+    auth: {
+      status: hasModels ? "authenticated" : "unauthenticated",
+      type: "apiKey",
+      label: hasModels ? "Provider API keys connected" : "Add or verify an API key in Models",
+    },
+    checkedAt: new Date().toISOString(),
+    availability: "available",
+    ...(message ? { message } : {}),
+    models: discovery.models,
+    slashCommands: [],
+    skills: [],
+  };
+}
+
+function parseJsonObject(value: string): Record<string, unknown> | null {
+  const fenced = value.match(/```(?:json)?\s*([\s\S]*?)```/iu)?.[1] ?? value;
+  try {
+    const parsed = JSON.parse(fenced.trim());
+    return parsed && typeof parsed === "object" && !Array.isArray(parsed)
+      ? (parsed as Record<string, unknown>)
+      : null;
+  } catch {
+    return null;
+  }
+}
+
+function makeTextGeneration(input: {
+  readonly binaryPath: string;
+  readonly environment: NodeJS.ProcessEnv;
+}): TextGeneration.TextGeneration["Service"] {
+  const run = (operation: string, cwd: string, model: string, prompt: string) =>
+    runSparkyTextGeneration({
+      binaryPath: input.binaryPath,
+      cwd,
+      prompt,
+      model,
+      environment: input.environment,
+    }).pipe(
+      Effect.mapError(
+        (cause) =>
+          new TextGenerationError({
+            operation,
+            detail: cause.message,
+            cause,
+          }),
+      ),
+    );
+
+  return {
+    generateCommitMessage: (request) =>
+      run(
+        "generateCommitMessage",
+        request.cwd,
+        request.modelSelection.model,
+        `Return JSON only with subject, body${request.includeBranch ? ", and branch" : ""}.\nBranch: ${request.branch ?? "none"}\nSummary:\n${request.stagedSummary}\nPatch:\n${request.stagedPatch}`,
+      ).pipe(
+        Effect.map((result) => {
+          const parsed = parseJsonObject(result.response);
+          const subject =
+            typeof parsed?.subject === "string" ? parsed.subject : result.response.trim();
+          const body = typeof parsed?.body === "string" ? parsed.body : "";
+          const branch = typeof parsed?.branch === "string" ? parsed.branch : undefined;
+          return { subject, body, ...(branch ? { branch } : {}) };
+        }),
+      ),
+    generatePrContent: (request) =>
+      run(
+        "generatePrContent",
+        request.cwd,
+        request.modelSelection.model,
+        `Return JSON only with title and body for this pull request.\nBase: ${request.baseBranch}\nHead: ${request.headBranch}\nCommits:\n${request.commitSummary}\nDiff:\n${request.diffSummary}\n${request.diffPatch}`,
+      ).pipe(
+        Effect.map((result) => {
+          const parsed = parseJsonObject(result.response);
+          return {
+            title: typeof parsed?.title === "string" ? parsed.title : "Sparky changes",
+            body: typeof parsed?.body === "string" ? parsed.body : result.response,
+          };
+        }),
+      ),
+    generateBranchName: (request) =>
+      run(
+        "generateBranchName",
+        request.cwd,
+        request.modelSelection.model,
+        `Return only a short kebab-case git branch name for: ${request.message}`,
+      ).pipe(
+        Effect.map((result) => ({
+          branch: result.response.trim().split(/\s/u)[0] || "sparky-change",
+        })),
+      ),
+    generateThreadTitle: (request) =>
+      run(
+        "generateThreadTitle",
+        request.cwd,
+        request.modelSelection.model,
+        `Return only a concise conversation title (maximum 8 words) for: ${request.message}`,
+      ).pipe(
+        Effect.map((result) => ({ title: result.response.trim().split("\n")[0] || "Sparky task" })),
+      ),
+  };
+}
+
+export const SparkyDriver: ProviderDriver<SparkySettings, ServerSettingsService> = {
+  driverKind: DRIVER_KIND,
+  metadata: {
+    displayName: "Sparky",
+    supportsMultipleInstances: false,
+  },
+  configSchema: SparkySettings,
+  defaultConfig: () => ({ binaryPath: "" }),
+  create: ({ instanceId, displayName, accentColor, environment, enabled, config }) =>
+    Effect.gen(function* () {
+      const serverSettings = yield* ServerSettingsService;
+      const processEnvironment = mergeProviderInstanceEnvironment(environment);
+      const binaryPath =
+        config.binaryPath.trim() || processEnvironment.SPARKY_BINARY_PATH?.trim() || "sparky";
+      const continuationIdentity = defaultProviderContinuationIdentity({
+        driverKind: DRIVER_KIND,
+        instanceId,
+      });
+      const binaryInstalled =
+        !binaryPath.includes("/") && !binaryPath.includes("\\") ? true : existsSync(binaryPath);
+      const loadSnapshot = Effect.promise(() => discoverSparkyModels(processEnvironment)).pipe(
+        Effect.map((discovery) =>
+          makeSnapshot({
+            instanceId,
+            displayName: displayName ?? "Sparky",
+            ...(accentColor ? { accentColor } : {}),
+            continuationKey: continuationIdentity.continuationKey,
+            enabled,
+            binaryInstalled,
+            binaryPath,
+            discovery,
+          }),
+        ),
+      );
+      const snapshotValue = yield* loadSnapshot;
+      const snapshotRef = yield* Ref.make(snapshotValue);
+      const snapshotChanges = yield* PubSub.sliding<ServerProvider>(1);
+      const refreshSnapshot = Effect.gen(function* () {
+        const snapshot = yield* loadSnapshot;
+        yield* Ref.set(snapshotRef, snapshot);
+        yield* PubSub.publish(snapshotChanges, snapshot);
+        return snapshot;
+      });
+      const adapter = yield* makeSparkyAdapter({
+        instanceId,
+        binaryPath,
+        environment: processEnvironment,
+        getCustomInstructions: () =>
+          serverSettings.getSettings.pipe(
+            Effect.map((settings) => settings.customInstructions),
+            Effect.orElseSucceed(() => ""),
+          ),
+      });
+      const maintenanceCapabilities = makeManualOnlyProviderMaintenanceCapabilities({
+        provider: DRIVER_KIND,
+        packageName: null,
+      });
+
+      return {
+        instanceId,
+        driverKind: DRIVER_KIND,
+        continuationIdentity,
+        displayName,
+        accentColor,
+        enabled,
+        snapshot: {
+          maintenanceCapabilities,
+          getSnapshot: Ref.get(snapshotRef),
+          refresh: refreshSnapshot,
+          streamChanges: Stream.fromPubSub(snapshotChanges),
+        },
+        adapter,
+        textGeneration: makeTextGeneration({ binaryPath, environment: processEnvironment }),
+      } satisfies ProviderInstance;
+    }),
+};
