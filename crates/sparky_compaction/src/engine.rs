@@ -1,0 +1,98 @@
+use sparky_ai::{CompletionOptions, LlmProvider, Message};
+use sparky_session::{SessionEntry, SessionManager};
+use std::sync::Arc;
+use uuid::Uuid;
+
+#[derive(Debug, Clone)]
+pub struct ContextUsage {
+    pub estimated_tokens: usize,
+    pub max_tokens: usize,
+    pub percentage: f32,
+}
+
+pub struct CompactionEngine {
+    threshold_percent: f32,
+}
+
+impl Default for CompactionEngine {
+    fn default() -> Self {
+        Self {
+            threshold_percent: 80.0,
+        }
+    }
+}
+
+impl CompactionEngine {
+    pub fn new(threshold_percent: f32) -> Self {
+        Self { threshold_percent }
+    }
+
+    pub fn estimate_tokens(messages: &[Message]) -> usize {
+        let mut char_count = 0;
+        for msg in messages {
+            char_count += msg.text().len();
+        }
+        // Approximate 4 chars per token
+        char_count / 4
+    }
+
+    pub fn calculate_usage(&self, messages: &[Message], max_context_window: usize) -> ContextUsage {
+        let estimated = Self::estimate_tokens(messages);
+        let pct = if max_context_window > 0 {
+            (estimated as f32 / max_context_window as f32) * 100.0
+        } else {
+            0.0
+        };
+
+        ContextUsage {
+            estimated_tokens: estimated,
+            max_tokens: max_context_window,
+            percentage: pct,
+        }
+    }
+
+    pub fn should_compact(&self, usage: &ContextUsage) -> bool {
+        usage.percentage >= self.threshold_percent
+    }
+
+    pub async fn compact(
+        &self,
+        session: &mut SessionManager,
+        provider: Arc<dyn LlmProvider>,
+        model_name: &str,
+    ) -> anyhow::Result<bool> {
+        let messages = session.build_context_messages();
+        let usage = self.calculate_usage(&messages, 128_000);
+
+        if !self.should_compact(&usage) || messages.len() < 4 {
+            return Ok(false);
+        }
+
+        let prompt = vec![
+            Message::system("You are a concise conversation summarizer. Summarize the key facts, decisions, file modifications, and ongoing goals from the conversation history below into a clean structured summary."),
+            Message::user(format!("Summarize this conversation context:\n\n{:?}", messages)),
+        ];
+
+        let options = CompletionOptions {
+            model: model_name.to_string(),
+            temperature: Some(0.3),
+            max_tokens: Some(1024),
+            ..Default::default()
+        };
+
+        let summary_msg = provider.complete(&prompt, &options).await?;
+        let summary_text = summary_msg.text();
+
+        let compaction_entry = SessionEntry::Compaction {
+            id: Uuid::new_v4().to_string()[..8].to_string(),
+            parent_id: None,
+            timestamp: chrono::Utc::now().to_rfc3339(),
+            summary: summary_text,
+            first_kept_entry_id: String::new(),
+            tokens_before: usage.estimated_tokens as u32,
+        };
+
+        session.append_entry(compaction_entry).await?;
+        Ok(true)
+    }
+}

@@ -1,0 +1,268 @@
+use clap::Parser;
+use sparky_agent::{AgentLoop, AgentLoopOptions};
+use sparky_ai::{
+    AnthropicProvider, AssistantMessageEvent, GeminiProvider, LlmProvider, OpenAiProvider,
+};
+use sparky_extensions::{EventBus, SparkyEvent};
+use sparky_session::SessionManager;
+use sparky_tools::ToolRegistry;
+use std::env;
+use std::io::{self, Write};
+use std::sync::Arc;
+use tracing_subscriber::EnvFilter;
+
+#[derive(Parser, Debug)]
+#[command(name = "sparky")]
+#[command(about = "Sparky AI Coding Agent", long_about = None)]
+struct Cli {
+    #[arg(short, long, help = "Prompt to execute directly")]
+    prompt: Option<String>,
+
+    #[arg(
+        short = 'r',
+        long,
+        default_value = "openai",
+        help = "Model API: openai, anthropic, gemini, opencode, ollama"
+    )]
+    provider: String,
+
+    #[arg(
+        short,
+        long,
+        default_value = "gpt-4o",
+        help = "Model ID to use (e.g. gpt-4o, claude-3-5-sonnet-latest, gemini-1.5-pro)"
+    )]
+    model: String,
+
+    #[arg(short, long, default_value = ".", help = "Working directory path")]
+    cwd: String,
+
+    #[arg(long, help = "Custom Base URL for OpenAI/Ollama compatible provider")]
+    base_url: Option<String>,
+
+    #[arg(short, long, help = "Optional JS/TS extension file path to load")]
+    extension: Option<String>,
+
+    #[arg(long, help = "Write one machine-readable JSON result to stdout")]
+    json: bool,
+
+    #[arg(long, help = "Write newline-delimited JSON token events to stdout")]
+    json_stream: bool,
+
+    #[arg(
+        long,
+        help = "Resume an existing Sparky session in the working directory"
+    )]
+    session: Option<String>,
+
+    #[arg(
+        long,
+        help = "Instructions appended to Sparky's built-in system prompt"
+    )]
+    append_system_prompt: Option<String>,
+}
+
+fn write_json_line(value: serde_json::Value) {
+    println!("{}", value);
+    let _ = io::stdout().flush();
+}
+
+#[tokio::main]
+async fn main() -> anyhow::Result<()> {
+    let _ = dotenvy::dotenv();
+
+    let cli = Cli::parse();
+
+    if !cli.json && !cli.json_stream {
+        tracing_subscriber::fmt()
+            .with_env_filter(EnvFilter::from_default_env().add_directive("sparky=info".parse()?))
+            .init();
+    }
+
+    let provider: Arc<dyn LlmProvider> = match cli.provider.to_lowercase().as_str() {
+        "anthropic" => {
+            let key = env::var("ANTHROPIC_API_KEY").unwrap_or_default();
+            Arc::new(AnthropicProvider::new(key, cli.base_url))
+        }
+        "gemini" => {
+            let key = env::var("GEMINI_API_KEY").unwrap_or_default();
+            Arc::new(GeminiProvider::new(key))
+        }
+        "ollama" => {
+            let base_url = cli
+                .base_url
+                .unwrap_or_else(|| "http://localhost:11434/v1".to_string());
+            Arc::new(OpenAiProvider::new("", Some(base_url)))
+        }
+        "opencode" | "opencode-zen" | "zen" => {
+            let key = env::var("OPENCODE_API_KEY").unwrap_or_default();
+            let base_url = cli
+                .base_url
+                .or_else(|| env::var("OPENCODE_BASE_URL").ok())
+                .unwrap_or_else(|| "https://opencode.ai/zen/v1".to_string());
+            Arc::new(OpenAiProvider::new(key, Some(base_url)))
+        }
+        "openai" | _ => {
+            let key = env::var("OPENAI_API_KEY").unwrap_or_default();
+            Arc::new(OpenAiProvider::new(key, cli.base_url))
+        }
+    };
+
+    let tool_registry = ToolRegistry::new();
+    let mut event_bus = EventBus::new();
+
+    if cli.json_stream {
+        event_bus.subscribe(|event| match event {
+            SparkyEvent::ToolExecutionStart {
+                tool_call_id,
+                tool_name,
+                arguments,
+            } => write_json_line(serde_json::json!({
+                "type": "tool.started",
+                "toolCallId": tool_call_id,
+                "toolName": tool_name,
+                "arguments": arguments,
+            })),
+            SparkyEvent::ToolExecutionEnd {
+                tool_call_id,
+                tool_name,
+                output,
+                is_error,
+            } => write_json_line(serde_json::json!({
+                "type": "tool.completed",
+                "toolCallId": tool_call_id,
+                "toolName": tool_name,
+                "output": output,
+                "isError": is_error,
+            })),
+            _ => {}
+        });
+    } else if !cli.json {
+        event_bus.subscribe(|event| match event {
+            SparkyEvent::TurnStart { turn_index } => {
+                println!("--- Turn {} ---", turn_index);
+            }
+            SparkyEvent::ToolExecutionStart {
+                tool_name,
+                arguments,
+                ..
+            } => {
+                println!("Tool Call [{}] args: {}", tool_name, arguments);
+            }
+            SparkyEvent::ToolExecutionEnd {
+                tool_name,
+                is_error,
+                output,
+                ..
+            } => {
+                let status = if *is_error { "FAILED" } else { "OK" };
+                println!("Tool [{}] status: {}", tool_name, status);
+                let snippet = if output.len() > 300 {
+                    &output[..300]
+                } else {
+                    output
+                };
+                println!("   Output snippet: {}", snippet);
+            }
+            _ => {}
+        });
+    }
+
+    let mut session = match cli.session.as_deref() {
+        Some(session_id) => SessionManager::load(&cli.cwd, session_id).await?,
+        None => SessionManager::create_new(&cli.cwd, None).await?,
+    };
+    if !cli.json && !cli.json_stream {
+        println!(
+            "Sparky AI Agent initialized. Session ID: {}",
+            session.session_id()
+        );
+    }
+
+    let loop_options = AgentLoopOptions {
+        cwd: cli.cwd.clone(),
+        model_name: cli.model.clone(),
+        max_turns: 40,
+        temperature: Some(0.7),
+        append_system_prompt: cli.append_system_prompt.clone(),
+    };
+
+    let agent_loop = AgentLoop::new(provider, tool_registry, event_bus, loop_options);
+
+    if let Some(user_prompt) = cli.prompt {
+        if !cli.json && !cli.json_stream {
+            println!("\nUser Prompt: {}\n", user_prompt);
+        }
+        let result = if cli.json_stream {
+            agent_loop
+                .run_turn_streaming(&user_prompt, &mut session, |event| match event {
+                    AssistantMessageEvent::TextDelta(delta) => {
+                        write_json_line(serde_json::json!({ "type": "delta", "delta": delta }))
+                    }
+                    AssistantMessageEvent::ThinkingDelta(delta) => write_json_line(
+                        serde_json::json!({ "type": "thinking_delta", "delta": delta }),
+                    ),
+                    _ => {}
+                })
+                .await?
+        } else {
+            agent_loop.run_turn(&user_prompt, &mut session).await?
+        };
+        if cli.json_stream {
+            write_json_line(serde_json::json!({
+                "type": "result",
+                "response": result,
+                "sessionId": session.session_id(),
+            }));
+        } else if cli.json {
+            println!(
+                "{}",
+                serde_json::json!({
+                    "response": result,
+                    "sessionId": session.session_id(),
+                })
+            );
+        } else {
+            println!("\nSparky Response:\n{}", result);
+        }
+    } else {
+        if !cli.json && !cli.json_stream {
+            println!("\nNo prompt supplied. Running default Sparky status check...\n");
+        }
+        let default_prompt = "Summarize your available tools and environment.";
+        let result = if cli.json_stream {
+            agent_loop
+                .run_turn_streaming(default_prompt, &mut session, |event| match event {
+                    AssistantMessageEvent::TextDelta(delta) => {
+                        write_json_line(serde_json::json!({ "type": "delta", "delta": delta }))
+                    }
+                    AssistantMessageEvent::ThinkingDelta(delta) => write_json_line(
+                        serde_json::json!({ "type": "thinking_delta", "delta": delta }),
+                    ),
+                    _ => {}
+                })
+                .await?
+        } else {
+            agent_loop.run_turn(default_prompt, &mut session).await?
+        };
+        if cli.json_stream {
+            write_json_line(serde_json::json!({
+                "type": "result",
+                "response": result,
+                "sessionId": session.session_id(),
+            }));
+        } else if cli.json {
+            println!(
+                "{}",
+                serde_json::json!({
+                    "response": result,
+                    "sessionId": session.session_id(),
+                })
+            );
+        } else {
+            println!("\nSparky Response:\n{}", result);
+        }
+    }
+
+    Ok(())
+}
