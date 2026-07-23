@@ -488,9 +488,16 @@ impl AgentLoop {
             });
 
             // Check compaction
+            let context_window =
+                CompactionEngine::context_window_for_model(&self.options.model_name);
             let _ = self
                 .compaction
-                .compact(session, self.provider.clone(), &self.options.model_name)
+                .compact(
+                    session,
+                    self.provider.clone(),
+                    &self.options.model_name,
+                    context_window,
+                )
                 .await;
         }
 

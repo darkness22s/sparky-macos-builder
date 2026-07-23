@@ -38,6 +38,19 @@ impl CompactionEngine {
         char_count / 4
     }
 
+    pub fn context_window_for_model(model_name: &str) -> usize {
+        let model_name = model_name.to_ascii_lowercase();
+        if model_name.contains("gemini-1.5-pro") {
+            1_048_576
+        } else if model_name.contains("claude-3-5-sonnet") {
+            200_000
+        } else if model_name.contains("gpt-4o") {
+            128_000
+        } else {
+            sparky_config::DEFAULT_CONTEXT_WINDOW_TOKENS
+        }
+    }
+
     pub fn calculate_usage(&self, messages: &[Message], max_context_window: usize) -> ContextUsage {
         let estimated = Self::estimate_tokens(messages);
         let pct = if max_context_window > 0 {
@@ -62,9 +75,10 @@ impl CompactionEngine {
         session: &mut SessionManager,
         provider: Arc<dyn LlmProvider>,
         model_name: &str,
+        max_context_window: usize,
     ) -> anyhow::Result<bool> {
         let messages = session.build_context_messages();
-        let usage = self.calculate_usage(&messages, sparky_config::DEFAULT_CONTEXT_WINDOW_TOKENS);
+        let usage = self.calculate_usage(&messages, max_context_window);
 
         if !self.should_compact(&usage) || messages.len() < 4 {
             return Ok(false);
@@ -101,5 +115,30 @@ impl CompactionEngine {
         session.append_entry(compaction_entry).await?;
         session.trim_entries_before(&first_kept_entry_id)?;
         Ok(true)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn resolves_known_model_context_windows_and_default() {
+        assert_eq!(
+            CompactionEngine::context_window_for_model("gpt-4o-2024-11-20"),
+            128_000
+        );
+        assert_eq!(
+            CompactionEngine::context_window_for_model("CLAUDE-3-5-SONNET-LATEST"),
+            200_000
+        );
+        assert_eq!(
+            CompactionEngine::context_window_for_model("gemini-1.5-pro"),
+            1_048_576
+        );
+        assert_eq!(
+            CompactionEngine::context_window_for_model("local-unknown-model"),
+            sparky_config::DEFAULT_CONTEXT_WINDOW_TOKENS
+        );
     }
 }
