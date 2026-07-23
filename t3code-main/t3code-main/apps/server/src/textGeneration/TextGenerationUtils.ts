@@ -42,7 +42,11 @@ export function sanitizePrTitle(raw: string): string {
   return "Update project changes";
 }
 
-/** Normalise a raw thread title to a compact single-line sidebar-safe label. */
+/** Normalise a raw thread title to a compact single-line sidebar-safe label.
+ *
+ * Enforces the max-4-short-or-3-long-words rule by word-count clamping:
+ * keeps the first 4 words, or 3 if any word exceeds 7 characters.
+ */
 export function sanitizeThreadTitle(raw: string): string {
   const normalized = raw
     .trim()
@@ -56,11 +60,16 @@ export function sanitizeThreadTitle(raw: string): string {
     return "New thread";
   }
 
-  if (normalized.length <= 50) {
-    return normalized;
+  const words = normalized.split(/\s+/);
+  const hasLongWord = words.some((w) => w.length > 7);
+  const maxWords = hasLongWord ? 3 : 4;
+  const clamped = words.slice(0, maxWords).join(" ");
+
+  if (clamped.length <= 50) {
+    return clamped;
   }
 
-  return `${normalized.slice(0, 47).trimEnd()}...`;
+  return `${clamped.slice(0, 47).trimEnd()}...`;
 }
 
 /** CLI name to human-readable label, e.g. "codex" → "Codex CLI (`codex`)" */

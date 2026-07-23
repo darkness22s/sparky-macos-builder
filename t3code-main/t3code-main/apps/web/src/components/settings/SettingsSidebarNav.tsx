@@ -3,9 +3,8 @@ import {
   ArchiveIcon,
   ArrowLeftIcon,
   BoxesIcon,
-  GitBranchIcon,
+  GemIcon,
   KeyboardIcon,
-  SparklesIcon,
   Settings2Icon,
 } from "lucide-react";
 import { useCanGoBack, useNavigate } from "@tanstack/react-router";
@@ -23,10 +22,9 @@ import {
 
 export type SettingsSectionPath =
   | "/settings/general"
-  | "/settings/instructions"
+  | "/settings/personalize"
   | "/settings/keybindings"
   | "/settings/models"
-  | "/settings/source-control"
   | "/settings/archived";
 
 export const SETTINGS_NAV_ITEMS: ReadonlyArray<{
@@ -35,10 +33,9 @@ export const SETTINGS_NAV_ITEMS: ReadonlyArray<{
   icon: ComponentType<{ className?: string }>;
 }> = [
   { label: "General", to: "/settings/general", icon: Settings2Icon },
-  { label: "Instructions", to: "/settings/instructions", icon: SparklesIcon },
+  { label: "Personalize", to: "/settings/personalize", icon: GemIcon },
   { label: "Keybindings", to: "/settings/keybindings", icon: KeyboardIcon },
   { label: "Models", to: "/settings/models", icon: BoxesIcon },
-  { label: "Source Control", to: "/settings/source-control", icon: GitBranchIcon },
   { label: "Archive", to: "/settings/archived", icon: ArchiveIcon },
 ];
 

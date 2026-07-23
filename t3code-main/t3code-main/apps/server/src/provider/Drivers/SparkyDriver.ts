@@ -169,7 +169,7 @@ function makeTextGeneration(input: {
         "generateThreadTitle",
         request.cwd,
         request.modelSelection.model,
-        `Return only a concise conversation title (maximum 8 words) for: ${request.message}`,
+        `Return at most 4 short words or 3 long ones for: ${request.message}. Output only the title, nothing else.`,
       ).pipe(
         Effect.map((result) => ({ title: result.response.trim().split("\n")[0] || "Sparky task" })),
       ),
@@ -225,7 +225,23 @@ export const SparkyDriver: ProviderDriver<SparkySettings, ServerSettingsService>
         environment: processEnvironment,
         getCustomInstructions: () =>
           serverSettings.getSettings.pipe(
-            Effect.map((settings) => settings.customInstructions),
+            Effect.map((settings) => {
+              const personalityInstructions: Record<string, string> = {
+                forge:
+                  "Be direct and efficient. Focus on writing robust, production-quality code. Explain technical tradeoffs clearly. Prioritize correctness and maintainability. Keep responses concise.",
+                ember:
+                  "Be warm and approachable. Explain concepts thoroughly as if teaching a peer. Encourage questions and collaboration. Take time to explore ideas together. Be patient and supportive.",
+              };
+              const personality =
+                (settings as Record<string, unknown>).sparkyPersonality ?? "forge";
+              const personalityPrompt =
+                personalityInstructions[personality as string] ?? "";
+              const custom = settings.customInstructions.trim();
+              if (personalityPrompt && custom) {
+                return `${personalityPrompt}\n\n${custom}`;
+              }
+              return personalityPrompt + custom;
+            }),
             Effect.orElseSucceed(() => ""),
           ),
       });

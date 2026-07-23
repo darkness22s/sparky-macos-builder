@@ -375,8 +375,15 @@ export type ObservabilitySettings = typeof ObservabilitySettings.Type;
 
 export const DEFAULT_AUTOMATIC_GIT_FETCH_INTERVAL = Duration.seconds(30);
 
+/** Personality presets that modify Sparky's system prompt tone and behavior. */
+export const SparkyPersonality = Schema.Literal("forge", "ember");
+export type SparkyPersonality = typeof SparkyPersonality.Type;
+
 export const ServerSettings = Schema.Struct({
   customInstructions: TrimmedString.pipe(Schema.withDecodingDefault(Effect.succeed(""))),
+  sparkyPersonality: SparkyPersonality.pipe(
+    Schema.withDecodingDefault(Effect.succeed("forge" as const)),
+  ),
   enableAssistantStreaming: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(false))),
   enableProviderUpdateChecks: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(true))),
   automaticGitFetchInterval: Schema.DurationFromMillis.pipe(
@@ -518,6 +525,7 @@ const OpenCodeSettingsPatch = Schema.Struct({
 export const ServerSettingsPatch = Schema.Struct({
   // Server settings
   customInstructions: Schema.optionalKey(TrimmedString),
+  sparkyPersonality: Schema.optionalKey(SparkyPersonality),
   enableAssistantStreaming: Schema.optionalKey(Schema.Boolean),
   enableProviderUpdateChecks: Schema.optionalKey(Schema.Boolean),
   automaticGitFetchInterval: Schema.optionalKey(Schema.DurationFromMillis),

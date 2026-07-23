@@ -202,8 +202,8 @@ export function buildThreadTitlePrompt(input: ThreadTitlePromptInput) {
     responseShape: "Return a JSON object with key: title.",
     rules: [
       "Title should summarize the user's request, not restate it verbatim.",
-      "Keep it short and specific (3-8 words).",
-      "Avoid quotes, filler, prefixes, and trailing punctuation.",
+      "Strict length limit: at most 4 short words or 3 long ones (never exceed 6 words total).",
+      "Avoid quotes, filler, prefixes, trailing punctuation.",
       "If images are attached, use them as primary context for visual/UI issues.",
     ],
     message: input.message,
