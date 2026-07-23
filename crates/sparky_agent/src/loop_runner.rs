@@ -1,11 +1,11 @@
-use futures::StreamExt;
+use futures::{future::join_all, StreamExt};
 use sparky_ai::{AssistantMessageEvent, CompletionOptions, LlmProvider, Message, ToolCall};
 use sparky_compaction::CompactionEngine;
 use sparky_config::{max_output_tokens_for_model, DEFAULT_MAX_TURNS};
 use sparky_extensions::{EventBus, SparkyEvent};
 use sparky_prompt::PromptBuilder;
 use sparky_session::SessionManager;
-use sparky_tools::ToolRegistry;
+use sparky_tools::{ToolExecutionMode, ToolRegistry};
 use std::collections::HashMap;
 use std::sync::Arc;
 
@@ -23,6 +23,7 @@ mod tests {
     use async_trait::async_trait;
     use futures::stream;
     use sparky_ai::EventStream;
+    use sparky_tools::{Tool, ToolExecutionResult};
     use std::path::PathBuf;
     use std::time::{SystemTime, UNIX_EPOCH};
 
@@ -34,6 +35,47 @@ mod tests {
 
     struct MalformedToolArgumentsProvider {
         calls: std::sync::atomic::AtomicUsize,
+    }
+
+    struct ParallelToolsProvider {
+        calls: std::sync::atomic::AtomicUsize,
+    }
+
+    struct BarrierTool {
+        name: &'static str,
+        barrier: Arc<tokio::sync::Barrier>,
+    }
+
+    #[async_trait]
+    impl Tool for BarrierTool {
+        fn name(&self) -> &str {
+            self.name
+        }
+
+        fn label(&self) -> &str {
+            self.name
+        }
+
+        fn description(&self) -> &str {
+            "Wait for another parallel tool"
+        }
+
+        fn parameters(&self) -> serde_json::Value {
+            serde_json::json!({ "type": "object" })
+        }
+
+        fn execution_mode(&self) -> ToolExecutionMode {
+            ToolExecutionMode::Parallel
+        }
+
+        async fn execute(
+            &self,
+            _args: serde_json::Value,
+            _cwd: &str,
+        ) -> anyhow::Result<ToolExecutionResult> {
+            self.barrier.wait().await;
+            Ok(ToolExecutionResult::success(self.name))
+        }
     }
 
     #[async_trait]
@@ -149,6 +191,55 @@ mod tests {
 
             Ok(Box::pin(stream::iter(vec![
                 AssistantMessageEvent::TextDelta("Recovered from malformed arguments.".to_string()),
+                AssistantMessageEvent::Done { usage: None },
+            ])))
+        }
+    }
+
+    #[async_trait]
+    impl LlmProvider for ParallelToolsProvider {
+        fn provider_name(&self) -> &str {
+            "test"
+        }
+
+        async fn complete(
+            &self,
+            _messages: &[Message],
+            _options: &CompletionOptions,
+        ) -> anyhow::Result<Message> {
+            anyhow::bail!("the streaming agent loop must not call complete")
+        }
+
+        async fn stream(
+            &self,
+            messages: &[Message],
+            _options: &CompletionOptions,
+        ) -> anyhow::Result<EventStream> {
+            let call = self.calls.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+            if call == 0 {
+                return Ok(Box::pin(stream::iter(vec![
+                    AssistantMessageEvent::ToolCallDelta {
+                        id: "call-first".to_string(),
+                        name: "parallel-first".to_string(),
+                        arguments_delta: "{}".to_string(),
+                    },
+                    AssistantMessageEvent::ToolCallDelta {
+                        id: "call-second".to_string(),
+                        name: "parallel-second".to_string(),
+                        arguments_delta: "{}".to_string(),
+                    },
+                    AssistantMessageEvent::Done { usage: None },
+                ])));
+            }
+
+            let result_ids: Vec<_> = messages
+                .iter()
+                .filter_map(|message| message.tool_result.as_ref())
+                .map(|result| result.tool_call_id.as_str())
+                .collect();
+            assert_eq!(result_ids, vec!["call-first", "call-second"]);
+            Ok(Box::pin(stream::iter(vec![
+                AssistantMessageEvent::TextDelta("Both tools completed.".to_string()),
                 AssistantMessageEvent::Done { usage: None },
             ])))
         }
@@ -274,6 +365,49 @@ mod tests {
         assert_eq!(provider.calls.load(std::sync::atomic::Ordering::SeqCst), 2);
         drop(agent);
         drop(provider);
+        drop(session);
+        tokio::fs::remove_dir_all(workspace).await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn executes_parallel_tools_concurrently_and_records_results_in_call_order() {
+        let workspace = temporary_workspace();
+        tokio::fs::create_dir_all(&workspace).await.unwrap();
+        let cwd = workspace.to_string_lossy().to_string();
+        let mut session = SessionManager::create_new(&cwd, None).await.unwrap();
+        let barrier = Arc::new(tokio::sync::Barrier::new(2));
+        let mut registry = ToolRegistry::default();
+        registry.register(Arc::new(BarrierTool {
+            name: "parallel-first",
+            barrier: barrier.clone(),
+        }));
+        registry.register(Arc::new(BarrierTool {
+            name: "parallel-second",
+            barrier,
+        }));
+        let agent = AgentLoop::new(
+            Arc::new(ParallelToolsProvider {
+                calls: std::sync::atomic::AtomicUsize::new(0),
+            }),
+            registry,
+            EventBus::new(),
+            AgentLoopOptions {
+                cwd,
+                max_turns: 2,
+                ..AgentLoopOptions::default()
+            },
+        );
+
+        let response = tokio::time::timeout(
+            std::time::Duration::from_secs(2),
+            agent.run_turn("Run both tools", &mut session),
+        )
+        .await
+        .expect("parallel tools should meet at the barrier")
+        .unwrap();
+
+        assert_eq!(response, "Both tools completed.");
+        drop(agent);
         drop(session);
         tokio::fs::remove_dir_all(workspace).await.unwrap();
     }
@@ -473,14 +607,41 @@ impl AgentLoop {
                 break;
             }
 
-            // Execute tools
-            for tool_call in tool_calls {
+            // Execute sequential tools in place and adjacent parallel tools as a batch.
+            let mut tool_index = 0;
+            while tool_index < tool_calls.len() {
+                let tool_call = &tool_calls[tool_index];
                 if let Some(error) = malformed_arguments.remove(&tool_call.id) {
-                    self.record_tool_call_error(&tool_call, error, session)
+                    self.record_tool_call_error(tool_call, error, session)
                         .await?;
-                } else {
-                    self.execute_tool_call(&tool_call, session).await?;
+                    tool_index += 1;
+                    continue;
                 }
+
+                if self.execution_mode(tool_call) == ToolExecutionMode::Sequential {
+                    self.execute_tool_call(tool_call, session).await?;
+                    tool_index += 1;
+                    continue;
+                }
+
+                let mut batch_end = tool_index + 1;
+                while batch_end < tool_calls.len()
+                    && !malformed_arguments.contains_key(&tool_calls[batch_end].id)
+                    && self.execution_mode(&tool_calls[batch_end]) == ToolExecutionMode::Parallel
+                {
+                    batch_end += 1;
+                }
+
+                let results = join_all(
+                    tool_calls[tool_index..batch_end]
+                        .iter()
+                        .map(|call| self.execute_tool_call_result(call)),
+                )
+                .await;
+                for (call, result) in tool_calls[tool_index..batch_end].iter().zip(results) {
+                    self.append_tool_result(call, result, session).await?;
+                }
+                tool_index = batch_end;
             }
 
             self.event_bus.emit(&SparkyEvent::TurnEnd {
@@ -560,6 +721,21 @@ impl AgentLoop {
         tool_call: &ToolCall,
         session: &mut SessionManager,
     ) -> anyhow::Result<()> {
+        let result = self.execute_tool_call_result(tool_call).await;
+        self.append_tool_result(tool_call, result, session).await
+    }
+
+    fn execution_mode(&self, tool_call: &ToolCall) -> ToolExecutionMode {
+        self.tool_registry
+            .get(&tool_call.name)
+            .map(|tool| tool.execution_mode())
+            .unwrap_or(ToolExecutionMode::Sequential)
+    }
+
+    async fn execute_tool_call_result(
+        &self,
+        tool_call: &ToolCall,
+    ) -> sparky_tools::ToolExecutionResult {
         self.event_bus.emit(&SparkyEvent::ToolExecutionStart {
             tool_call_id: tool_call.id.clone(),
             tool_name: tool_call.name.clone(),
@@ -587,10 +763,22 @@ impl AgentLoop {
             is_error: result.is_error,
         });
 
-        let tool_result_msg =
-            Message::tool_result(tool_call.id.clone(), result.output, result.is_error);
-        session.append_message(tool_result_msg).await?;
+        result
+    }
 
+    async fn append_tool_result(
+        &self,
+        tool_call: &ToolCall,
+        result: sparky_tools::ToolExecutionResult,
+        session: &mut SessionManager,
+    ) -> anyhow::Result<()> {
+        session
+            .append_message(Message::tool_result(
+                tool_call.id.clone(),
+                result.output,
+                result.is_error,
+            ))
+            .await?;
         Ok(())
     }
 
