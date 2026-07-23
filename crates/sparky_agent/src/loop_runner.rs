@@ -258,6 +258,23 @@ mod tests {
         ))
     }
 
+    async fn remove_temporary_workspace(workspace: PathBuf) {
+        let mut last_error = None;
+        for _ in 0..10 {
+            match tokio::fs::remove_dir_all(&workspace).await {
+                Ok(()) => return,
+                Err(error) if error.kind() == std::io::ErrorKind::NotFound => return,
+                Err(error) => last_error = Some(error),
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(25)).await;
+        }
+        panic!(
+            "failed to remove temporary workspace {}: {}",
+            workspace.display(),
+            last_error.expect("cleanup attempts should record an error")
+        );
+    }
+
     #[tokio::test]
     async fn forwards_deltas_while_reconstructing_the_final_message() {
         let workspace = temporary_workspace();
@@ -287,7 +304,7 @@ mod tests {
 
         assert_eq!(deltas, vec!["Hel", "lo"]);
         assert_eq!(response, "Hello");
-        tokio::fs::remove_dir_all(workspace).await.unwrap();
+        remove_temporary_workspace(workspace).await;
     }
 
     #[tokio::test]
@@ -335,7 +352,7 @@ mod tests {
             response,
             "Let me inspect the file.I inspected the file and saved the completed work."
         );
-        tokio::fs::remove_dir_all(workspace).await.unwrap();
+        remove_temporary_workspace(workspace).await;
     }
 
     #[tokio::test]
@@ -368,7 +385,7 @@ mod tests {
         drop(agent);
         drop(provider);
         drop(session);
-        tokio::fs::remove_dir_all(workspace).await.unwrap();
+        remove_temporary_workspace(workspace).await;
     }
 
     #[tokio::test]
@@ -411,7 +428,7 @@ mod tests {
         assert_eq!(response, "Both tools completed.");
         drop(agent);
         drop(session);
-        tokio::fs::remove_dir_all(workspace).await.unwrap();
+        remove_temporary_workspace(workspace).await;
     }
 }
 

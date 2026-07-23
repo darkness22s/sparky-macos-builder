@@ -69,6 +69,122 @@ fn write_json_line(value: serde_json::Value) {
     let _ = io::stdout().flush();
 }
 
+fn write_stream_event(event: &AssistantMessageEvent) {
+    match event {
+        AssistantMessageEvent::TextDelta(delta) => {
+            write_json_line(serde_json::json!({ "type": "delta", "delta": delta }));
+        }
+        AssistantMessageEvent::ThinkingDelta(delta) => {
+            write_json_line(serde_json::json!({ "type": "thinking_delta", "delta": delta }));
+        }
+        _ => {}
+    }
+}
+
+struct ProgressIndicator {
+    stop: Option<tokio::sync::oneshot::Sender<()>>,
+    task: Option<tokio::task::JoinHandle<()>>,
+}
+
+impl ProgressIndicator {
+    fn start() -> Self {
+        eprint!("Sparky is working");
+        let _ = io::stderr().flush();
+        let (stop, mut stopped) = tokio::sync::oneshot::channel();
+        let task = tokio::spawn(async move {
+            let mut interval = tokio::time::interval(std::time::Duration::from_millis(750));
+            interval.tick().await;
+            loop {
+                tokio::select! {
+                    _ = interval.tick() => {
+                        eprint!(".");
+                        let _ = io::stderr().flush();
+                    }
+                    _ = &mut stopped => break,
+                }
+            }
+        });
+        Self {
+            stop: Some(stop),
+            task: Some(task),
+        }
+    }
+
+    async fn finish(mut self) {
+        if let Some(stop) = self.stop.take() {
+            let _ = stop.send(());
+        }
+        if let Some(task) = self.task.take() {
+            let _ = task.await;
+        }
+        eprintln!();
+    }
+}
+
+impl Drop for ProgressIndicator {
+    fn drop(&mut self) {
+        if let Some(stop) = self.stop.take() {
+            let _ = stop.send(());
+        }
+        if let Some(task) = self.task.take() {
+            task.abort();
+            eprintln!();
+        }
+    }
+}
+
+async fn run_prompt(
+    agent_loop: &AgentLoop,
+    session: &mut SessionManager,
+    prompt: &str,
+    json_stream: bool,
+    show_progress: bool,
+) -> anyhow::Result<String> {
+    let progress = show_progress.then(ProgressIndicator::start);
+    let result = if json_stream {
+        agent_loop
+            .run_turn_streaming(prompt, session, write_stream_event)
+            .await
+    } else {
+        agent_loop.run_turn(prompt, session).await
+    };
+    if let Some(progress) = progress {
+        progress.finish().await;
+    }
+    result
+}
+
+fn write_result(cli: &Cli, result: &str, session_id: &str) {
+    if cli.json_stream {
+        write_json_line(serde_json::json!({
+            "type": "result",
+            "response": result,
+            "sessionId": session_id,
+        }));
+    } else if cli.json {
+        println!(
+            "{}",
+            serde_json::json!({
+                "response": result,
+                "sessionId": session_id,
+            })
+        );
+    } else {
+        println!("\nSparky Response:\n{}", result);
+    }
+}
+
+fn output_snippet(output: &str, max_bytes: usize) -> &str {
+    if output.len() <= max_bytes {
+        return output;
+    }
+    let mut boundary = max_bytes;
+    while boundary > 0 && !output.is_char_boundary(boundary) {
+        boundary -= 1;
+    }
+    &output[..boundary]
+}
+
 #[tokio::main]
 async fn main() -> anyhow::Result<()> {
     let _ = dotenvy::dotenv();
@@ -84,7 +200,7 @@ async fn main() -> anyhow::Result<()> {
     let provider: Arc<dyn LlmProvider> = match cli.provider.to_lowercase().as_str() {
         "anthropic" => {
             let key = env::var("ANTHROPIC_API_KEY").unwrap_or_default();
-            Arc::new(AnthropicProvider::new(key, cli.base_url))
+            Arc::new(AnthropicProvider::new(key, cli.base_url.clone()))
         }
         "gemini" => {
             let key = env::var("GEMINI_API_KEY").unwrap_or_default();
@@ -93,6 +209,7 @@ async fn main() -> anyhow::Result<()> {
         "ollama" => {
             let base_url = cli
                 .base_url
+                .clone()
                 .unwrap_or_else(|| "http://localhost:11434/v1".to_string());
             Arc::new(OpenAiProvider::new("", Some(base_url)))
         }
@@ -100,13 +217,14 @@ async fn main() -> anyhow::Result<()> {
             let key = env::var("OPENCODE_API_KEY").unwrap_or_default();
             let base_url = cli
                 .base_url
+                .clone()
                 .or_else(|| env::var("OPENCODE_BASE_URL").ok())
                 .unwrap_or_else(|| "https://opencode.ai/zen/v1".to_string());
             Arc::new(OpenAiProvider::new(key, Some(base_url)))
         }
         "openai" | _ => {
             let key = env::var("OPENAI_API_KEY").unwrap_or_default();
-            Arc::new(OpenAiProvider::new(key, cli.base_url))
+            Arc::new(OpenAiProvider::new(key, cli.base_url.clone()))
         }
     };
 
@@ -193,13 +311,14 @@ async fn main() -> anyhow::Result<()> {
                 ..
             } => {
                 let status = if *is_error { "FAILED" } else { "OK" };
-                println!("Tool [{}] status: {}", tool_name, status);
-                let snippet = if output.len() > 300 {
-                    &output[..300]
+                let snippet = output_snippet(output, 300);
+                if *is_error {
+                    eprintln!("Tool [{}] status: {}", tool_name, status);
+                    eprintln!("   Output snippet: {}", snippet);
                 } else {
-                    output
-                };
-                println!("   Output snippet: {}", snippet);
+                    println!("Tool [{}] status: {}", tool_name, status);
+                    println!("   Output snippet: {}", snippet);
+                }
             }
             _ => {}
         });
@@ -226,85 +345,26 @@ async fn main() -> anyhow::Result<()> {
 
     let agent_loop = AgentLoop::new(provider, tool_registry, event_bus, loop_options);
 
+    const DEFAULT_PROMPT: &str = "Summarize your available tools and environment.";
+    let prompt = cli.prompt.as_deref().unwrap_or(DEFAULT_PROMPT);
+    if !cli.json && !cli.json_stream {
+        if cli.prompt.is_some() {
+            println!("\nUser Prompt: {}\n", prompt);
+        } else {
+            println!("\nNo prompt supplied. Running default Sparky status check...\n");
+        }
+    }
+
     let interrupted = tokio::select! {
-        result = async {
-            if let Some(user_prompt) = cli.prompt.as_deref() {
-                if !cli.json && !cli.json_stream {
-                    println!("\nUser Prompt: {}\n", user_prompt);
-                }
-                let result = if cli.json_stream {
-                    agent_loop
-                        .run_turn_streaming(user_prompt, &mut session, |event| match event {
-                            AssistantMessageEvent::TextDelta(delta) => {
-                                write_json_line(serde_json::json!({ "type": "delta", "delta": delta }))
-                            }
-                            AssistantMessageEvent::ThinkingDelta(delta) => write_json_line(
-                                serde_json::json!({ "type": "thinking_delta", "delta": delta }),
-                            ),
-                            _ => {}
-                        })
-                        .await?
-                } else {
-                    agent_loop.run_turn(user_prompt, &mut session).await?
-                };
-                if cli.json_stream {
-                    write_json_line(serde_json::json!({
-                        "type": "result",
-                        "response": result,
-                        "sessionId": session.session_id(),
-                    }));
-                } else if cli.json {
-                    println!(
-                        "{}",
-                        serde_json::json!({
-                            "response": result,
-                            "sessionId": session.session_id(),
-                        })
-                    );
-                } else {
-                    println!("\nSparky Response:\n{}", result);
-                }
-            } else {
-                if !cli.json && !cli.json_stream {
-                    println!("\nNo prompt supplied. Running default Sparky status check...\n");
-                }
-                let default_prompt = "Summarize your available tools and environment.";
-                let result = if cli.json_stream {
-                    agent_loop
-                        .run_turn_streaming(default_prompt, &mut session, |event| match event {
-                            AssistantMessageEvent::TextDelta(delta) => {
-                                write_json_line(serde_json::json!({ "type": "delta", "delta": delta }))
-                            }
-                            AssistantMessageEvent::ThinkingDelta(delta) => write_json_line(
-                                serde_json::json!({ "type": "thinking_delta", "delta": delta }),
-                            ),
-                            _ => {}
-                        })
-                        .await?
-                } else {
-                    agent_loop.run_turn(default_prompt, &mut session).await?
-                };
-                if cli.json_stream {
-                    write_json_line(serde_json::json!({
-                        "type": "result",
-                        "response": result,
-                        "sessionId": session.session_id(),
-                    }));
-                } else if cli.json {
-                    println!(
-                        "{}",
-                        serde_json::json!({
-                            "response": result,
-                            "sessionId": session.session_id(),
-                        })
-                    );
-                } else {
-                    println!("\nSparky Response:\n{}", result);
-                }
-            }
-            Ok::<(), anyhow::Error>(())
-        } => {
-            result?;
+        result = run_prompt(
+            &agent_loop,
+            &mut session,
+            prompt,
+            cli.json_stream,
+            !cli.json && !cli.json_stream,
+        ) => {
+            let result = result?;
+            write_result(&cli, &result, session.session_id());
             false
         }
         signal = tokio::signal::ctrl_c() => {
