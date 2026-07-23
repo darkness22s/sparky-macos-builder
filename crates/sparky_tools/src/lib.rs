@@ -3,6 +3,7 @@ pub mod edit;
 pub mod find;
 pub mod grep;
 pub mod ls;
+mod path_guard;
 pub mod read;
 pub mod registry;
 pub mod tool;

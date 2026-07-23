@@ -1,7 +1,7 @@
+use crate::path_guard::canonicalize_existing;
 use crate::tool::{Tool, ToolExecutionMode, ToolExecutionResult};
 use async_trait::async_trait;
 use serde_json::json;
-use std::path::Path;
 use walkdir::WalkDir;
 
 pub struct LsTool;
@@ -51,23 +51,9 @@ impl Tool for LsTool {
             .and_then(|v| v.as_bool())
             .unwrap_or(false);
 
-        let target_dir = Path::new(cwd).join(rel_path);
-        if !target_dir.exists() {
-            return Ok(ToolExecutionResult::error(format!(
-                "Path not found: {}",
-                rel_path
-            )));
-        }
-
-        // Canonicalize so strip_prefix works reliably on all platforms/temp dirs
-        let canonical = match target_dir.canonicalize() {
-            Ok(p) => p,
-            Err(e) => {
-                return Ok(ToolExecutionResult::error(format!(
-                    "Cannot access path: {}",
-                    e
-                )))
-            }
+        let canonical = match canonicalize_existing(cwd, rel_path) {
+            Ok(path) => path,
+            Err(err) => return Ok(ToolExecutionResult::error(err.to_string())),
         };
 
         let max_depth = if recursive { usize::MAX } else { 1 };

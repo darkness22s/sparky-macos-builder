@@ -1,7 +1,7 @@
+use crate::path_guard::{resolve_write_path, validate_created_parent};
 use crate::tool::{Tool, ToolExecutionMode, ToolExecutionResult};
 use async_trait::async_trait;
 use serde_json::json;
-use std::path::Path;
 use tokio::fs;
 
 pub struct WriteTool;
@@ -56,7 +56,10 @@ impl Tool for WriteTool {
             None => return Ok(ToolExecutionResult::error("Missing 'content' parameter")),
         };
 
-        let full_path = Path::new(cwd).join(rel_path);
+        let full_path = match resolve_write_path(cwd, rel_path) {
+            Ok(path) => path,
+            Err(err) => return Ok(ToolExecutionResult::error(err.to_string())),
+        };
 
         if let Some(parent) = full_path.parent() {
             if !parent.exists() {
@@ -67,6 +70,10 @@ impl Tool for WriteTool {
                     )));
                 }
             }
+        }
+
+        if let Err(err) = validate_created_parent(cwd, &full_path) {
+            return Ok(ToolExecutionResult::error(err.to_string()));
         }
 
         match fs::write(&full_path, content).await {

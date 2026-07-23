@@ -108,3 +108,58 @@ async fn test_ls_grep_find_tools() {
     assert!(!find_res.is_error);
     assert!(find_res.output.contains("main.rs"));
 }
+
+#[tokio::test]
+async fn all_file_tools_reject_paths_outside_the_working_directory() {
+    let root = tempdir().unwrap();
+    let workspace = root.path().join("workspace");
+    std::fs::create_dir(&workspace).unwrap();
+    std::fs::write(root.path().join("outside.txt"), "do not touch").unwrap();
+    let cwd = workspace.to_str().unwrap();
+
+    let cases: Vec<(&dyn Tool, serde_json::Value)> = vec![
+        (&ReadTool, serde_json::json!({ "path": "../outside.txt" })),
+        (
+            &WriteTool,
+            serde_json::json!({ "path": "../created.txt", "content": "bad" }),
+        ),
+        (
+            &EditTool,
+            serde_json::json!({
+                "path": "../outside.txt",
+                "old_text": "do not",
+                "new_text": "did"
+            }),
+        ),
+        (
+            &GrepTool,
+            serde_json::json!({ "path": "..", "pattern": "do not" }),
+        ),
+        (
+            &FindTool,
+            serde_json::json!({ "path": "..", "pattern": "*" }),
+        ),
+        (&LsTool, serde_json::json!({ "path": ".." })),
+    ];
+
+    for (tool, args) in cases {
+        let result = tool.execute(args, cwd).await.unwrap();
+        assert!(
+            result.is_error,
+            "{} unexpectedly accepted traversal",
+            tool.name()
+        );
+        assert!(
+            result.output.contains("Path traversal detected"),
+            "{} returned unexpected error: {}",
+            tool.name(),
+            result.output
+        );
+    }
+
+    assert!(!root.path().join("created.txt").exists());
+    assert_eq!(
+        std::fs::read_to_string(root.path().join("outside.txt")).unwrap(),
+        "do not touch"
+    );
+}

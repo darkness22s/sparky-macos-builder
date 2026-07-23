@@ -1,7 +1,7 @@
+use crate::path_guard::canonicalize_existing;
 use crate::tool::{Tool, ToolExecutionMode, ToolExecutionResult};
 use async_trait::async_trait;
 use serde_json::json;
-use std::path::Path;
 use tokio::fs;
 
 pub struct EditTool;
@@ -65,13 +65,10 @@ impl Tool for EditTool {
             None => return Ok(ToolExecutionResult::error("Missing 'new_text' parameter")),
         };
 
-        let full_path = Path::new(cwd).join(rel_path);
-        if !full_path.exists() {
-            return Ok(ToolExecutionResult::error(format!(
-                "File not found: {}",
-                rel_path
-            )));
-        }
+        let full_path = match canonicalize_existing(cwd, rel_path) {
+            Ok(path) => path,
+            Err(err) => return Ok(ToolExecutionResult::error(err.to_string())),
+        };
 
         let content = match fs::read_to_string(&full_path).await {
             Ok(c) => c,

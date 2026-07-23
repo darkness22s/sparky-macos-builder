@@ -1,9 +1,9 @@
+use crate::path_guard::canonicalize_existing;
 use crate::tool::{Tool, ToolExecutionMode, ToolExecutionResult};
 use async_trait::async_trait;
 use regex::RegexBuilder;
 use serde_json::json;
 use std::fs;
-use std::path::Path;
 use walkdir::WalkDir;
 
 pub struct GrepTool;
@@ -76,13 +76,10 @@ impl Tool for GrepTool {
             }
         };
 
-        let root = Path::new(cwd).join(rel_path);
-        if !root.exists() {
-            return Ok(ToolExecutionResult::error(format!(
-                "Path not found: {}",
-                rel_path
-            )));
-        }
+        let root = match canonicalize_existing(cwd, rel_path) {
+            Ok(path) => path,
+            Err(err) => return Ok(ToolExecutionResult::error(err.to_string())),
+        };
 
         let mut output = String::new();
         let mut match_count = 0;

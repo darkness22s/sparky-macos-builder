@@ -1,8 +1,8 @@
+use crate::path_guard::canonicalize_existing;
 use crate::tool::{Tool, ToolExecutionMode, ToolExecutionResult};
 use async_trait::async_trait;
 use glob::Pattern;
 use serde_json::json;
-use std::path::Path;
 use walkdir::WalkDir;
 
 pub struct FindTool;
@@ -53,14 +53,10 @@ impl Tool for FindTool {
         };
 
         let rel_path = args.get("path").and_then(|v| v.as_str()).unwrap_or(".");
-        let root = Path::new(cwd).join(rel_path);
-
-        if !root.exists() {
-            return Ok(ToolExecutionResult::error(format!(
-                "Path not found: {}",
-                rel_path
-            )));
-        }
+        let root = match canonicalize_existing(cwd, rel_path) {
+            Ok(path) => path,
+            Err(err) => return Ok(ToolExecutionResult::error(err.to_string())),
+        };
 
         let pattern = match Pattern::new(pattern_str) {
             Ok(p) => p,
