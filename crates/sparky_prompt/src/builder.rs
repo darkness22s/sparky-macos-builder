@@ -100,6 +100,7 @@ impl PromptBuilder {
             .git_ignore(true)
             .git_global(true)
             .git_exclude(true)
+            .require_git(false)
             .filter_entry(|entry| {
                 !matches!(
                     entry.file_name().to_str(),

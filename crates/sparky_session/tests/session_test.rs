@@ -180,3 +180,28 @@ async fn concurrent_managers_append_complete_json_lines() {
         serde_json::from_str::<serde_json::Value>(line).unwrap();
     }
 }
+
+#[tokio::test]
+async fn custom_messages_are_restored_as_user_context() {
+    let dir = tempdir().unwrap();
+    let cwd = dir.path().to_str().unwrap();
+    let mut session = SessionManager::create_new(cwd, None).await.unwrap();
+    session
+        .append_entry(SessionEntry::CustomMessage {
+            id: uuid::Uuid::new_v4().to_string(),
+            parent_id: None,
+            timestamp: chrono::Utc::now().to_rfc3339(),
+            custom_type: "note".to_string(),
+            content: "remember this constraint".to_string(),
+            display: false,
+        })
+        .await
+        .unwrap();
+
+    let reloaded = SessionManager::load(cwd, session.session_id())
+        .await
+        .unwrap();
+    let context = reloaded.build_context_messages();
+    assert_eq!(context.len(), 1);
+    assert_eq!(context[0].text(), "remember this constraint");
+}

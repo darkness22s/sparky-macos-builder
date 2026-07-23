@@ -248,13 +248,16 @@ mod tests {
     }
 
     fn temporary_workspace() -> PathBuf {
+        static NEXT_WORKSPACE_ID: std::sync::atomic::AtomicU64 =
+            std::sync::atomic::AtomicU64::new(0);
         let suffix = SystemTime::now()
             .duration_since(UNIX_EPOCH)
             .expect("system clock should be after unix epoch")
             .as_nanos();
         std::env::temp_dir().join(format!(
-            "sparky-streaming-test-{}-{suffix}",
-            std::process::id()
+            "sparky-streaming-test-{}-{suffix}-{}",
+            std::process::id(),
+            NEXT_WORKSPACE_ID.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
         ))
     }
 

@@ -1,5 +1,5 @@
 pub mod anthropic;
-mod formatting;
+pub mod formatting;
 pub mod gemini;
 pub mod openai;
 pub mod provider;

@@ -1,7 +1,7 @@
 use crate::types::{Message, Role, ToolParamSchema};
 use serde_json::{json, Value};
 
-pub(crate) fn openai_messages(messages: &[Message]) -> Vec<Value> {
+pub fn openai_messages(messages: &[Message]) -> Vec<Value> {
     messages
         .iter()
         .filter_map(|message| match &message.role {
@@ -37,7 +37,7 @@ pub(crate) fn openai_messages(messages: &[Message]) -> Vec<Value> {
         .collect()
 }
 
-pub(crate) fn openai_tools(tools: &[ToolParamSchema]) -> Vec<Value> {
+pub fn openai_tools(tools: &[ToolParamSchema]) -> Vec<Value> {
     tools
         .iter()
         .map(|tool| {
@@ -53,7 +53,7 @@ pub(crate) fn openai_tools(tools: &[ToolParamSchema]) -> Vec<Value> {
         .collect()
 }
 
-pub(crate) fn anthropic_messages(messages: &[Message]) -> (String, Vec<Value>) {
+pub fn anthropic_messages(messages: &[Message]) -> (String, Vec<Value>) {
     let mut system = String::new();
     let mut formatted = Vec::new();
 
@@ -100,7 +100,7 @@ pub(crate) fn anthropic_messages(messages: &[Message]) -> (String, Vec<Value>) {
     (system.trim().to_string(), formatted)
 }
 
-pub(crate) fn anthropic_tools(tools: &[ToolParamSchema]) -> Vec<Value> {
+pub fn anthropic_tools(tools: &[ToolParamSchema]) -> Vec<Value> {
     tools
         .iter()
         .map(|tool| {
@@ -113,7 +113,7 @@ pub(crate) fn anthropic_tools(tools: &[ToolParamSchema]) -> Vec<Value> {
         .collect()
 }
 
-pub(crate) fn gemini_messages(messages: &[Message]) -> (Option<Value>, Vec<Value>) {
+pub fn gemini_messages(messages: &[Message]) -> (Option<Value>, Vec<Value>) {
     let mut system = None;
     let mut contents = Vec::new();
 
@@ -160,7 +160,7 @@ pub(crate) fn gemini_messages(messages: &[Message]) -> (Option<Value>, Vec<Value
     (system, contents)
 }
 
-pub(crate) fn gemini_tools(tools: &[ToolParamSchema]) -> Value {
+pub fn gemini_tools(tools: &[ToolParamSchema]) -> Value {
     json!([{
         "functionDeclarations": tools
             .iter()

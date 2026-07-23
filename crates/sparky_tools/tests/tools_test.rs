@@ -168,3 +168,47 @@ async fn all_file_tools_reject_paths_outside_the_working_directory() {
         "do not touch"
     );
 }
+
+#[tokio::test]
+async fn edit_rejects_ambiguous_matches_without_modifying_the_file() {
+    let dir = tempdir().unwrap();
+    let cwd = dir.path().to_str().unwrap();
+    std::fs::write(dir.path().join("repeated.txt"), "same\nsame\n").unwrap();
+
+    let result = EditTool
+        .execute(
+            serde_json::json!({
+                "path": "repeated.txt",
+                "old_text": "same",
+                "new_text": "changed"
+            }),
+            cwd,
+        )
+        .await
+        .unwrap();
+
+    assert!(result.is_error);
+    assert!(result.output.contains("multiple occurrences"));
+    assert_eq!(
+        std::fs::read_to_string(dir.path().join("repeated.txt")).unwrap(),
+        "same\nsame\n"
+    );
+}
+
+#[tokio::test]
+async fn read_reports_line_ranges_beyond_end_of_file() {
+    let dir = tempdir().unwrap();
+    let cwd = dir.path().to_str().unwrap();
+    std::fs::write(dir.path().join("short.txt"), "one\ntwo\n").unwrap();
+
+    let result = ReadTool::default()
+        .execute(
+            serde_json::json!({ "path": "short.txt", "start_line": 10 }),
+            cwd,
+        )
+        .await
+        .unwrap();
+
+    assert!(result.is_error);
+    assert!(result.output.contains("exceeds total lines"));
+}
