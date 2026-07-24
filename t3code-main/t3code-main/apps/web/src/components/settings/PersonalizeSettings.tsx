@@ -57,41 +57,38 @@ export function PersonalizeSettingsPanel() {
 
   return (
     <SettingsPageContainer>
-      <SettingsSection title="Personality">
-        <SettingsRow description="Choose how Sparky talks to you. This sets the overall tone across all conversations.">
-          <fieldset className="mt-2 space-y-1">
-            <legend className="sr-only">Sparky personality</legend>
-            {PERSONALITIES.map((p) => {
-              const selected = personality === p.id;
-              return (
-                <label
-                  key={p.id}
-                  className={`flex cursor-pointer items-start gap-3 rounded-md px-3 py-2 ${
-                    selected
-                      ? "bg-accent"
-                      : "hover:bg-accent/40"
-                  }`}
-                >
-                  <input
-                    type="radio"
-                    name="personality"
-                    value={p.id}
-                    checked={selected}
-                    onChange={() => {
-                      setPersonality(p.id);
-                      updateSettings({ sparkyPersonality: p.id });
-                    }}
-                    className="mt-0.5 size-3.5 accent-foreground"
-                  />
-                  <div className="flex flex-col gap-0.5">
-                    <span className="text-sm font-medium">{p.label}</span>
-                    <span className="text-xs text-muted-foreground">{p.description}</span>
-                  </div>
-                </label>
-              );
-            })}
-          </fieldset>
-        </SettingsRow>
+      <SettingsSection>
+        <SettingsRow
+          title="Personality"
+          description="Choose a default tone for Sparky responses"
+          control={
+            <Select
+              value={personality}
+              onValueChange={(value) => {
+                if (value) {
+                  setPersonality(value as SparkyPersonality);
+                  updateSettings({ sparkyPersonality: value as SparkyPersonality });
+                }
+              }}
+            >
+              <SelectTrigger className="w-full sm:w-52" aria-label="Sparky personality">
+                <SelectValue>
+                  {PERSONALITIES.find((p) => p.id === personality)?.label ?? "For coding"}
+                </SelectValue>
+              </SelectTrigger>
+              <SelectPopup>
+                {PERSONALITIES.map((p) => (
+                  <SelectItem key={p.id} value={p.id}>
+                    <div className="flex flex-col gap-0.5">
+                      <span className="text-sm font-medium">{p.label}</span>
+                      <span className="text-xs text-muted-foreground">{p.description}</span>
+                    </div>
+                  </SelectItem>
+                ))}
+              </SelectPopup>
+            </Select>
+          }
+        />
       </SettingsSection>
 
       <SettingsSection title="Custom instructions">
@@ -123,7 +120,7 @@ export function PersonalizeSettingsPanel() {
         </SettingsRow>
       </SettingsSection>
 
-      <SettingsSection title="Preferences" icon={<CloudIcon className="size-3.5" />}>
+      <SettingsSection title="Preferences">
         <SettingsRow
           title="Primary use"
           description="Used to personalize onboarding and future Sparky improvements."
