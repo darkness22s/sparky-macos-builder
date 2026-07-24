@@ -5,57 +5,40 @@ on:
     tags:
       - 'v*'
   workflow_dispatch:
-    inputs:
-      arch:
-        description: 'Architecture to build (x64, arm64, or both)'
-        required: true
-        default: 'both'
-        type: choice
-        options:
-          - both
-          - x64
-          - arm64
 
 jobs:
   build-macos-x64:
-    if: ${{ github.event_name != 'workflow_dispatch' || github.event.inputs.arch == 'both' || github.event.inputs.arch == 'x64' }}
     runs-on: macos-13
     defaults:
       run:
         working-directory: t3code-main/t3code-main
 
     steps:
-      - name: Checkout repository
-        uses: actions/checkout@v4
+      - uses: actions/checkout@v4
         with:
           fetch-depth: 0
 
-      - name: Setup pnpm
-        uses: pnpm/action-setup@v4
+      - uses: pnpm/action-setup@v4
         with:
           version: 11.10.0
 
-      - name: Setup Node.js
-        uses: actions/setup-node@v4
+      - uses: actions/setup-node@v4
         with:
           node-version: '24'
           cache: 'pnpm'
           cache-dependency-path: t3code-main/t3code-main/pnpm-lock.yaml
 
-      - name: Install dependencies
-        run: pnpm install --frozen-lockfile
+      - run: pnpm install --frozen-lockfile
         env:
           PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD: '1'
           PUPPETEER_SKIP_DOWNLOAD: 'true'
           ELECTRON_SKIP_BINARY_DOWNLOAD: '1'
 
-      - name: Build project
-        run: pnpm build
+      - run: pnpm build
         env:
           NODE_ENV: production
 
-      - name: Build macOS DMG (x64)
-        run: pnpm dist:desktop:dmg:x64
+      - run: pnpm dist:desktop:dmg:x64
         env:
           NODE_ENV: production
           APPLE_ID: ${{ secrets.APPLE_ID }}
@@ -64,66 +47,56 @@ jobs:
           CSC_LINK: ${{ secrets.CSC_LINK }}
           CSC_KEY_PASSWORD: ${{ secrets.CSC_KEY_PASSWORD }}
 
-      - name: Upload DMG
-        uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v4
         with:
           name: Sparky-macOS-x64-${{ github.ref_name || 'manual' }}
           path: t3code-main/t3code-main/release/*.dmg
           if-no-files-found: error
 
-      - name: Upload blockmap
-        uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v4
         with:
           name: Sparky-macOS-x64-${{ github.ref_name || 'manual' }}-blockmap
           path: t3code-main/t3code-main/release/*.dmg.blockmap
           if-no-files-found: warn
 
-      - name: Upload latest-mac.yml
-        uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v4
         with:
           name: latest-mac-x64.yml
           path: t3code-main/t3code-main/release/latest-mac.yml
           if-no-files-found: warn
 
   build-macos-arm64:
-    if: ${{ github.event_name != 'workflow_dispatch' || github.event.inputs.arch == 'both' || github.event.inputs.arch == 'arm64' }}
     runs-on: macos-latest
     defaults:
       run:
         working-directory: t3code-main/t3code-main
 
     steps:
-      - name: Checkout repository
-        uses: actions/checkout@v4
+      - uses: actions/checkout@v4
         with:
           fetch-depth: 0
 
-      - name: Setup pnpm
-        uses: pnpm/action-setup@v4
+      - uses: pnpm/action-setup@v4
         with:
           version: 11.10.0
 
-      - name: Setup Node.js
-        uses: actions/setup-node@v4
+      - uses: actions/setup-node@v4
         with:
           node-version: '24'
           cache: 'pnpm'
           cache-dependency-path: t3code-main/t3code-main/pnpm-lock.yaml
 
-      - name: Install dependencies
-        run: pnpm install --frozen-lockfile
+      - run: pnpm install --frozen-lockfile
         env:
           PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD: '1'
           PUPPETEER_SKIP_DOWNLOAD: 'true'
           ELECTRON_SKIP_BINARY_DOWNLOAD: '1'
 
-      - name: Build project
-        run: pnpm build
+      - run: pnpm build
         env:
           NODE_ENV: production
 
-      - name: Build macOS DMG (arm64)
-        run: pnpm dist:desktop:dmg:arm64
+      - run: pnpm dist:desktop:dmg:arm64
         env:
           NODE_ENV: production
           APPLE_ID: ${{ secrets.APPLE_ID }}
@@ -132,22 +105,19 @@ jobs:
           CSC_LINK: ${{ secrets.CSC_LINK }}
           CSC_KEY_PASSWORD: ${{ secrets.CSC_KEY_PASSWORD }}
 
-      - name: Upload DMG
-        uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v4
         with:
           name: Sparky-macOS-arm64-${{ github.ref_name || 'manual' }}
           path: t3code-main/t3code-main/release/*.dmg
           if-no-files-found: error
 
-      - name: Upload blockmap
-        uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v4
         with:
           name: Sparky-macOS-arm64-${{ github.ref_name || 'manual' }}-blockmap
           path: t3code-main/t3code-main/release/*.dmg.blockmap
           if-no-files-found: warn
 
-      - name: Upload latest-mac.yml
-        uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v4
         with:
           name: latest-mac-arm64.yml
           path: t3code-main/t3code-main/release/latest-mac.yml
@@ -158,11 +128,8 @@ jobs:
     if: startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-latest
     steps:
-      - name: Download all artifacts
-        uses: actions/download-artifact@v4
-
-      - name: Create Release
-        uses: softprops/action-gh-release@v2
+      - uses: actions/download-artifact@v4
+      - uses: softprops/action-gh-release@v2
         with:
           files: |
             Sparky-macOS-x64-*/*.dmg
