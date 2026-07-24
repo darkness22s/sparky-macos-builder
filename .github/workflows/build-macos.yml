@@ -28,17 +28,28 @@ jobs:
           cache: 'pnpm'
           cache-dependency-path: t3code-main/t3code-main/pnpm-lock.yaml
 
+      - name: Setup Rust
+        uses: actions-rust-lang/setup-rust-toolchain@v1
+        with:
+          target: x86_64-apple-darwin
+
+      - run: cargo build --release -p sparky_cli
+        working-directory: .
+
       - run: pnpm install --frozen-lockfile
+        working-directory: t3code-main/t3code-main
         env:
           PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD: '1'
           PUPPETEER_SKIP_DOWNLOAD: 'true'
           ELECTRON_SKIP_BINARY_DOWNLOAD: '1'
 
       - run: pnpm build
+        working-directory: t3code-main/t3code-main
         env:
           NODE_ENV: production
 
       - run: pnpm dist:desktop:dmg:x64
+        working-directory: t3code-main/t3code-main
         env:
           NODE_ENV: production
           APPLE_ID: ${{ secrets.APPLE_ID }}
@@ -86,17 +97,28 @@ jobs:
           cache: 'pnpm'
           cache-dependency-path: t3code-main/t3code-main/pnpm-lock.yaml
 
+      - name: Setup Rust
+        uses: actions-rust-lang/setup-rust-toolchain@v1
+        with:
+          target: aarch64-apple-darwin
+
+      - run: cargo build --release -p sparky_cli
+        working-directory: .
+
       - run: pnpm install --frozen-lockfile
+        working-directory: t3code-main/t3code-main
         env:
           PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD: '1'
           PUPPETEER_SKIP_DOWNLOAD: 'true'
           ELECTRON_SKIP_BINARY_DOWNLOAD: '1'
 
       - run: pnpm build
+        working-directory: t3code-main/t3code-main
         env:
           NODE_ENV: production
 
       - run: pnpm dist:desktop:dmg:arm64
+        working-directory: t3code-main/t3code-main
         env:
           NODE_ENV: production
           APPLE_ID: ${{ secrets.APPLE_ID }}
