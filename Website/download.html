@@ -1,0 +1,79 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Download — Sparky</title>
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <nav class="nav">
+    <div class="nav-inner">
+      <a href="index.html" class="nav-logo"><img src="logo.svg" alt="Sparky"> Sparky</a>
+      <div class="nav-links">
+        <a href="index.html">Product</a>
+        <a href="docs.html">Docs</a>
+        <a href="changelog.html">Changelog</a>
+      </div>
+      <div class="nav-right">
+        <a href="download.html" class="nav-download">Download<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M3 8h10M9 4l4 4-4 4"/></svg></a>
+      </div>
+    </div>
+  </nav>
+
+  <section class="page-hero">
+    <div class="container">
+      <div class="label" style="margin-bottom:12px;">Download</div>
+      <h1>Install Sparky<br><em>on your machine.</em></h1>
+      <p>Sparky runs on your computer and uses your own AI accounts. Pick your platform below &mdash; everything runs locally.</p>
+    </div>
+  </section>
+
+  <section style="padding-bottom:0;">
+    <div class="container">
+      <div class="dl-grid">
+        <div class="dl-card">
+          <h3>Windows</h3>
+          <p>Windows 10 or 11, 64-bit. Full desktop app with project management, terminal, diff viewer, and system tray support.</p>
+          <div class="dl-card-footer">
+            <a href="https://github.com/darkness22s/Sparky/releases/tag/v1" class="dl-btn">Download .exe<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M3 8h10M9 4l4 4-4 4"/></svg></a>
+            <span class="dl-version">v1 (301 MB)</span>
+          </div>
+        </div>
+        <div class="dl-card">
+          <h3>macOS</h3>
+          <p>macOS 13 or later. Intel and Apple Silicon supported. Command line version available now; desktop app coming soon.</p>
+          <div class="dl-card-footer">
+            <span class="dl-version">Coming soon</span>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section>
+    <div class="container">
+      <p class="dl-note">
+        The download is a Windows installer (NSIS). Windows SmartScreen may show a warning since Sparky isn&rsquo;t code-signed yet &mdash; click &ldquo;More info&rdquo; then &ldquo;Run anyway&rdquo; to proceed. Source code is available on <a href="https://github.com/darkness22s/Sparky">GitHub</a> if you prefer to build from source or verify what&rsquo;s inside.
+      </p>
+      <p class="dl-note" style="padding-bottom:0;">
+        <strong>Command line version:</strong> The Rust binary is also available on the <a href="https://github.com/darkness22s/Sparky/releases/tag/v1">GitHub release</a> page. If you prefer working in the terminal, grab the <code>sparky.exe</code> binary and follow the <a href="docs.html">setup guide</a>.
+      </p>
+    </div>
+  </section>
+
+  <footer class="footer">
+    <div class="container">
+      <div class="footer-inner">
+        <div class="footer-logo"><img src="logo.svg" alt="Sparky"><span>Sparky</span></div>
+        <span class="footer-tagline">local · private · your call</span>
+        <div class="footer-links">
+          <a href="docs.html">Docs</a>
+          <a href="changelog.html">Changelog</a>
+          <a href="download.html">Download</a>
+        </div>
+      </div>
+    </div>
+  </footer>
+</body>
+</html>
