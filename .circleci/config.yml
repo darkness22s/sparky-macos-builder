@@ -1,0 +1,142 @@
+version: 2.1
+
+# macOS builds for Sparky Desktop
+# CircleCI often has faster macOS queue times than GitHub Actions free tier.
+
+executors:
+  macos-x64:
+    macos:
+      xcode: "16.0.0"
+    resource_class: macos.x86.medium.gen2
+    environment:
+      NODE_ENV: production
+
+  macos-arm64:
+    macos:
+      xcode: "16.0.0"
+    resource_class: macos.m1.medium.gen1
+    environment:
+      NODE_ENV: production
+
+commands:
+  setup-environment:
+    steps:
+      - checkout
+      - run:
+          name: Setup pnpm
+          command: |
+            npm install -g pnpm@11.10.0
+            echo 'export PNPM_HOME="$HOME/.local/share/pnpm"' >> $BASH_ENV
+            echo 'export PATH="$PNPM_HOME:$PATH"' >> $BASH_ENV
+      - restore_cache:
+          name: Restore pnpm cache
+          keys:
+            - pnpm-cache-{{ checksum "pnpm-lock.yaml" }}
+      - run:
+          name: Install dependencies
+          command: pnpm install --frozen-lockfile
+          environment:
+            PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD: "1"
+            PUPPETEER_SKIP_DOWNLOAD: "true"
+            ELECTRON_SKIP_BINARY_DOWNLOAD: "1"
+      - save_cache:
+          name: Save pnpm cache
+          key: pnpm-cache-{{ checksum "pnpm-lock.yaml" }}
+          paths:
+            - ~/.local/share/pnpm/store
+            - node_modules
+      - run:
+          name: Build project
+          command: pnpm build
+          environment:
+            NODE_ENV: production
+
+jobs:
+  build-macos-x64:
+    executor: macos-x64
+    working_directory: ~/project/t3code-main/t3code-main
+    steps:
+      - setup-environment
+      - run:
+          name: Build macOS DMG (Intel)
+          command: pnpm dist:desktop:dmg:x64
+          no_output_timeout: 30m
+          environment:
+            APPLE_ID: $APPLE_ID
+            APPLE_ID_PASSWORD: $APPLE_ID_PASSWORD
+            APPLE_TEAM_ID: $APPLE_TEAM_ID
+            CSC_LINK: $CSC_LINK
+            CSC_KEY_PASSWORD: $CSC_KEY_PASSWORD
+      - run:
+          name: List artifacts
+          command: ls -la release/
+      - store_artifacts:
+          path: release/
+          destination: sparky-macos-x64
+      - persist_to_workspace:
+          root: release/
+          paths:
+            - "*.dmg"
+            - "*.dmg.blockmap"
+            - "latest-mac.yml"
+
+  build-macos-arm64:
+    executor: macos-arm64
+    working_directory: ~/project/t3code-main/t3code-main
+    steps:
+      - setup-environment
+      - run:
+          name: Build macOS DMG (Apple Silicon)
+          command: pnpm dist:desktop:dmg:arm64
+          no_output_timeout: 30m
+          environment:
+            APPLE_ID: $APPLE_ID
+            APPLE_ID_PASSWORD: $APPLE_ID_PASSWORD
+            APPLE_TEAM_ID: $APPLE_TEAM_ID
+            CSC_LINK: $CSC_LINK
+            CSC_KEY_PASSWORD: $CSC_KEY_PASSWORD
+      - run:
+          name: List artifacts
+          command: ls -la release/
+      - store_artifacts:
+          path: release/
+          destination: sparky-macos-arm64
+      - persist_to_workspace:
+          root: release/
+          paths:
+            - "*.dmg"
+            - "*.dmg.blockmap"
+            - "latest-mac.yml"
+
+  release:
+    working_directory: ~/project/t3code-main/t3code-main
+    docker:
+      - image: cimg/node:24.13
+    steps:
+      - attach_workspace:
+          at: /tmp/artifacts
+      - run:
+          name: Verify artifacts
+          command: ls -la /tmp/artifacts/
+
+workflows:
+  version: 2
+  build-and-release:
+    jobs:
+      - build-macos-x64:
+          filters:
+            tags:
+              only: /^v.*/
+      - build-macos-arm64:
+          filters:
+            tags:
+              only: /^v.*/
+      - release:
+          requires:
+            - build-macos-x64
+            - build-macos-arm64
+          filters:
+            tags:
+              only: /^v.*/
+            branches:
+              ignore: /.*/
