@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { CloudIcon, SaveIcon, SparklesIcon } from "lucide-react";
+import { CloudIcon, SaveIcon } from "lucide-react";
 
 import { usePrimarySettings, useUpdatePrimarySettings } from "../../hooks/useSettings";
 import { Button } from "../ui/button";
@@ -57,19 +57,19 @@ export function PersonalizeSettingsPanel() {
 
   return (
     <SettingsPageContainer>
-      <SettingsSection title="Personality" icon={<SparklesIcon className="size-3.5" />}>
+      <SettingsSection title="Personality">
         <SettingsRow description="Choose how Sparky talks to you. This sets the overall tone across all conversations.">
-          <fieldset className="mt-2 space-y-2">
+          <fieldset className="mt-2 space-y-1">
             <legend className="sr-only">Sparky personality</legend>
             {PERSONALITIES.map((p) => {
               const selected = personality === p.id;
               return (
                 <label
                   key={p.id}
-                  className={`flex cursor-pointer items-start gap-3 rounded-md border px-3 py-2.5 ${
+                  className={`flex cursor-pointer items-start gap-3 rounded-md px-3 py-2 ${
                     selected
-                      ? "border-foreground/30 bg-accent"
-                      : "border-border/50 hover:border-border/80 hover:bg-accent/40"
+                      ? "bg-accent"
+                      : "hover:bg-accent/40"
                   }`}
                 >
                   <input
@@ -94,7 +94,7 @@ export function PersonalizeSettingsPanel() {
         </SettingsRow>
       </SettingsSection>
 
-      <SettingsSection title="Custom instructions" icon={<SparklesIcon className="size-3.5" />}>
+      <SettingsSection title="Custom instructions">
         <SettingsRow description="Extra guidance appended to the system prompt on top of your chosen personality.">
           <div className="space-y-3 pb-4">
             <Textarea

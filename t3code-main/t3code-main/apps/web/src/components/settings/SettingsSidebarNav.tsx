@@ -3,7 +3,7 @@ import {
   ArchiveIcon,
   ArrowLeftIcon,
   BoxesIcon,
-  GemIcon,
+  SlidersHorizontalIcon,
   KeyboardIcon,
   Settings2Icon,
 } from "lucide-react";
@@ -33,7 +33,7 @@ export const SETTINGS_NAV_ITEMS: ReadonlyArray<{
   icon: ComponentType<{ className?: string }>;
 }> = [
   { label: "General", to: "/settings/general", icon: Settings2Icon },
-  { label: "Personalize", to: "/settings/personalize", icon: GemIcon },
+  { label: "Personalize", to: "/settings/personalize", icon: SlidersHorizontalIcon },
   { label: "Keybindings", to: "/settings/keybindings", icon: KeyboardIcon },
   { label: "Models", to: "/settings/models", icon: BoxesIcon },
   { label: "Archive", to: "/settings/archived", icon: ArchiveIcon },

@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { CheckIcon, CloudIcon, Code2Icon, SparklesIcon } from "lucide-react";
+import { CheckIcon, CloudIcon, Code2Icon } from "lucide-react";
 
 import {
   useClientSettings,
@@ -105,7 +105,6 @@ export function OnboardingGate() {
 
         <footer className="flex items-center justify-between gap-4 border-t border-border/70 bg-muted/20 px-6 py-4 sm:px-8">
           <span className="flex items-center gap-1.5 text-xs text-muted-foreground">
-            <SparklesIcon className="size-3.5 text-primary" />
             Preferences are saved locally in your Sparky config.
           </span>
           <Button

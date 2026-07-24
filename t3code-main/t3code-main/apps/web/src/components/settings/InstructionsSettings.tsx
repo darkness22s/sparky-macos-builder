@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { CloudIcon, SaveIcon, SparklesIcon } from "lucide-react";
+import { CloudIcon, SaveIcon } from "lucide-react";
 
 import { usePrimarySettings, useUpdatePrimarySettings } from "../../hooks/useSettings";
 import { Button } from "../ui/button";
@@ -27,7 +27,7 @@ export function InstructionsSettingsPanel() {
 
   return (
     <SettingsPageContainer>
-      <SettingsSection title="Custom instructions" icon={<SparklesIcon className="size-3.5" />}>
+      <SettingsSection title="Custom instructions">
         <SettingsRow
           title="How Sparky should work with you"
           description="These instructions are appended to Sparky's built-in system prompt for every coding turn."
