@@ -187,9 +187,11 @@ mod tests {
                 .find(|result| result.tool_call_id == "bad-call")
                 .expect("malformed arguments should be returned to the model");
             assert!(parse_error.is_error);
-            assert!(parse_error
-                .output
-                .contains("Failed to parse arguments JSON"));
+            // The truncated JSON triggers the EOF-specific helpful message
+            assert!(
+                parse_error.output.contains("truncated")
+                    || parse_error.output.contains("Failed to parse arguments JSON")
+            );
 
             Ok(Box::pin(stream::iter(vec![
                 AssistantMessageEvent::TextDelta("Recovered from malformed arguments.".to_string()),
@@ -591,11 +593,17 @@ impl AgentLoop {
                     let parsed_arguments = match serde_json::from_str(&arguments) {
                         Ok(arguments) => arguments,
                         Err(err) => {
-                            let message = format!("Failed to parse arguments JSON: {err}");
+                            let err_str = err.to_string();
+                            let message = if err_str.contains("EOF while parsing") {
+                                "The tool call JSON was truncated mid-content. The file content is too large for a single write. Split the content into smaller files or write the file in multiple smaller steps. Do NOT retry the exact same large write.".to_string()
+                            } else {
+                                format!("Failed to parse arguments JSON: {err}")
+                            };
                             tracing::error!(
                                 tool_call_id = %id,
                                 tool_name = %name,
                                 error = %err,
+                                arguments_len = arguments.len(),
                                 "LLM returned malformed tool arguments"
                             );
                             malformed_arguments.insert(id.clone(), message);

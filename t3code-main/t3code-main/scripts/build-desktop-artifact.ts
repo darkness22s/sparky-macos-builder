@@ -1364,7 +1364,7 @@ export const createBuildConfig = Effect.fn("createBuildConfig")(function* (
   const buildConfig: Record<string, unknown> = {
     appId: DESKTOP_APP_ID,
     productName: resolveDesktopProductName(version),
-    artifactName: "Sparky-${version}-${arch}.${ext}",
+    artifactName: "Sparky.${ext}",
     directories: {
       buildResources: "apps/desktop/resources",
     },

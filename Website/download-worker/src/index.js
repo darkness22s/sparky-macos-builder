@@ -8,19 +8,19 @@ const GITHUB_REPO = "Sparky";
 const ASSETS = {
   win: {
     assetId: "488000844",
-    filename: "Sparky-0.0.28-x64.exe",
+    filename: "Sparky.exe",
     contentType: "application/x-msdownload",
     release: "v1",
   },
   macx64: {
     assetId: "488290877",
-    filename: "Sparky-0.0.28-x64.dmg",
+    filename: "Sparky.dmg",
     contentType: "application/x-apple-diskimage",
     release: "v0.0.29",
   },
   mac: {
     assetId: "488265869",
-    filename: "Sparky-0.0.28-arm64.dmg",
+    filename: "Sparky.dmg",
     contentType: "application/x-apple-diskimage",
     release: "v0.0.29",
   },

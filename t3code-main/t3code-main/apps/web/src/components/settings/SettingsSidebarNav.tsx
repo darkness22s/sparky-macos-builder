@@ -6,6 +6,7 @@ import {
   SlidersHorizontalIcon,
   KeyboardIcon,
   Settings2Icon,
+  ShieldIcon,
 } from "lucide-react";
 import { useCanGoBack, useNavigate } from "@tanstack/react-router";
 
@@ -25,6 +26,7 @@ export type SettingsSectionPath =
   | "/settings/personalize"
   | "/settings/keybindings"
   | "/settings/models"
+  | "/settings/privacy"
   | "/settings/archived";
 
 export const SETTINGS_NAV_ITEMS: ReadonlyArray<{
@@ -36,6 +38,7 @@ export const SETTINGS_NAV_ITEMS: ReadonlyArray<{
   { label: "Personalize", to: "/settings/personalize", icon: SlidersHorizontalIcon },
   { label: "Keybindings", to: "/settings/keybindings", icon: KeyboardIcon },
   { label: "Models", to: "/settings/models", icon: BoxesIcon },
+  { label: "Privacy", to: "/settings/privacy", icon: ShieldIcon },
   { label: "Archive", to: "/settings/archived", icon: ArchiveIcon },
 ];
 

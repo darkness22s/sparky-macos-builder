@@ -1,0 +1,12 @@
+name = "sparky-download"
+main = "src/index.js"
+compatibility_date = "2026-07-24"
+
+# R2 bucket for storing the installer
+# 1. Enable R2 at https://dash.cloudflare.com → R2
+# 2. Create a bucket named "sparky-installer"
+# 3. Upload the .exe to the bucket
+# 4. Uncomment the line below and run `npx wrangler deploy`
+# [[r2_buckets]]
+# binding = "INSTALLER_BUCKET"
+# bucket_name = "sparky-installer"

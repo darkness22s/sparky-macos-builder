@@ -160,5 +160,5 @@ jobs:
             Sparky-macOS-arm64-*/*.dmg.blockmap
             latest-mac-x64.yml/latest-mac.yml
             latest-mac-arm64.yml/latest-mac.yml
-          generate_release_notes: true
+          generate_release_notes: false
           fail_on_unmatched_files: false
