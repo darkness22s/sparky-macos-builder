@@ -18,6 +18,7 @@ regex.workspace = true
 walkdir.workspace = true
 glob.workspace = true
 similar.workspace = true
+reqwest.workspace = true
 
 [dev-dependencies]
 tempfile = "3.8"

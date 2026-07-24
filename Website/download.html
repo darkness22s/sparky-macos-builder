@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Download — Sparky</title>
+  <title>Download - Sparky</title>
   <link rel="stylesheet" href="styles.css">
 </head>
 <body>
@@ -21,46 +21,99 @@
     </div>
   </nav>
 
-  <section class="page-hero">
+  <section class="hero">
     <div class="container">
-      <div class="label" style="margin-bottom:12px;">Download</div>
+      <div class="hero-tag">Download</div>
       <h1>Install Sparky<br><em>on your machine.</em></h1>
-      <p>Sparky runs on your computer and uses your own AI accounts. Pick your platform below &mdash; everything runs locally.</p>
+      <p class="hero-summary">Sparky runs on your computer and uses your own AI accounts. Detected <strong id="dl-os-badge">Windows</strong> — downloading the right version automatically.</p>
     </div>
   </section>
 
-  <section style="padding-bottom:0;">
+  <section class="section" style="background:var(--bg-subtle); padding-bottom:0;">
     <div class="container">
       <div class="dl-grid">
-        <div class="dl-card">
+        <div class="dl-card" data-os="win">
           <h3>Windows</h3>
           <p>Windows 10 or 11, 64-bit. Full desktop app with project management, terminal, diff viewer, and system tray support.</p>
           <div class="dl-card-footer">
-            <a href="https://github.com/darkness22s/Sparky/releases/tag/v1" class="dl-btn">Download .exe<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M3 8h10M9 4l4 4-4 4"/></svg></a>
-            <span class="dl-version">v1 (301 MB)</span>
+            <a href="https://sparky.llc/get" class="dl-btn">Download .exe<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M3 8h10M9 4l4 4-4 4"/></svg></a>
+            <span class="dl-version">v0.0.28 (301 MB)</span>
           </div>
         </div>
-        <div class="dl-card">
+        <div class="dl-card" data-os="mac">
           <h3>macOS</h3>
-          <p>macOS 13 or later. Intel and Apple Silicon supported. Command line version available now; desktop app coming soon.</p>
+          <p>macOS 13 or later. The installer auto-detects your Mac's architecture (Intel or Apple Silicon).</p>
+          <div class="dl-card-footer">
+            <a href="https://sparky.llc/get?platform=mac" class="dl-btn" id="mac-dl-btn">Download .dmg<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M3 8h10M9 4l4 4-4 4"/></svg></a>
+            <span class="dl-version">v0.0.28 · ARM64 + Intel</span>
+          </div>
+        </div>
+        <div class="dl-card" data-os="linux">
+          <h3>Linux</h3>
+          <p>Any modern distro with a desktop environment. Native Linux build is in development. The CLI binary works on most Linux systems.</p>
           <div class="dl-card-footer">
             <span class="dl-version">Coming soon</span>
           </div>
         </div>
       </div>
+      <div class="dl-manual" id="dl-manual">
+        <a href="#" onclick="document.getElementById('dl-manual').classList.toggle('open');return false;" class="dl-manual-toggle">Not running <span id="dl-os-badge2">Windows</span>? See all platforms ↓</a>
+        <div class="dl-manual-links">
+          <a href="https://sparky.llc/get" data-os-hide="win">Windows (.exe)</a>
+          <a href="https://sparky.llc/get?platform=mac" data-os-hide="mac">macOS ARM64 (.dmg)</a>
+          <a href="https://sparky.llc/get?platform=macx64" data-os-hide="macx64">macOS Intel (.dmg)</a>
+        </div>
+      </div>
     </div>
   </section>
 
-  <section>
+  <section class="section" style="padding-top:0;">
     <div class="container">
       <p class="dl-note">
-        The download is a Windows installer (NSIS). Windows SmartScreen may show a warning since Sparky isn&rsquo;t code-signed yet &mdash; click &ldquo;More info&rdquo; then &ldquo;Run anyway&rdquo; to proceed. Source code is available on <a href="https://github.com/darkness22s/Sparky">GitHub</a> if you prefer to build from source or verify what&rsquo;s inside.
+        <strong>Windows:</strong> SmartScreen may show a warning since Sparky isn't code-signed yet — click <strong>"More info"</strong> then <strong>"Run anyway"</strong> to proceed.<br>
+        <strong>macOS:</strong> Gatekeeper will block the unsigned app — right-click the DMG and select <strong>"Open"</strong> then <strong>"Open"</strong> again in the dialog to bypass.<br>
+        Source code is available on <a href="https://github.com/darkness22s/Sparky">GitHub</a> if you prefer to build from source.
       </p>
       <p class="dl-note" style="padding-bottom:0;">
-        <strong>Command line version:</strong> The Rust binary is also available on the <a href="https://github.com/darkness22s/Sparky/releases/tag/v1">GitHub release</a> page. If you prefer working in the terminal, grab the <code>sparky.exe</code> binary and follow the <a href="docs.html">setup guide</a>.
+        <strong>Command line version:</strong> The Rust CLI binary is included in the desktop installer. If you prefer working in the terminal, install the app and run <code>sparky</code> from your terminal, or download the standalone CLI binary from the <a href="https://github.com/darkness22s/Sparky">GitHub releases</a> page.
       </p>
     </div>
   </section>
+
+<script>
+(function(){'use strict';
+  var os='win', ua=navigator.userAgent;
+  if (/Mac|Darwin/.test(ua)) os='mac';
+  else if (/Win/.test(ua)) os='win';
+  else if (/Linux/.test(ua)&&!/Android/.test(ua)) os='linux';
+
+  var names={win:'Windows',mac:'macOS',linux:'Linux'};
+
+  var cards=document.querySelectorAll('.dl-card');
+  for(var i=0;i<cards.length;i++){
+    var card=cards[i];
+    var cardOs=card.getAttribute('data-os');
+    if(cardOs&&cardOs!==os){
+      card.style.display='none';
+    }
+  }
+
+  var osBadge=document.getElementById('dl-os-badge');
+  if(osBadge) osBadge.textContent=names[os]||'Windows';
+
+  var osBadge2=document.getElementById('dl-os-badge2');
+  if(osBadge2) osBadge2.textContent=names[os]||'Windows';
+
+  var osBtns=document.querySelectorAll('[data-os-hide]');
+  for(var i=0;i<osBtns.length;i++){
+    var btn=osBtns[i];
+    var btnOs=btn.getAttribute('data-os-hide');
+    if(btnOs&&btnOs!==os){
+      btn.style.display='none';
+    }
+  }
+})();
+</script>
 
   <footer class="footer">
     <div class="container">

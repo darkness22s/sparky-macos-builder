@@ -7,6 +7,7 @@ mod path_guard;
 pub mod read;
 pub mod registry;
 pub mod tool;
+pub mod web_search;
 pub mod write;
 
 pub use bash::BashTool;
@@ -17,4 +18,5 @@ pub use ls::LsTool;
 pub use read::ReadTool;
 pub use registry::ToolRegistry;
 pub use tool::{Tool, ToolExecutionMode, ToolExecutionResult};
+pub use web_search::WebSearchTool;
 pub use write::WriteTool;

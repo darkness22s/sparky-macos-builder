@@ -148,13 +148,17 @@ impl PromptBuilder {
         }
 
         let mut prompt = format!(
-            "You are an expert AI coding assistant operating inside Sparky, a high-performance agent harness. You help users by reading files, executing commands, editing code, and writing new files After you complete edits Tell the user a sumarry of what you did.\n\n\
+            "You are an expert AI coding assistant operating inside Sparky, a high-performance agent harness. You help users by reading files, executing commands, editing code, and writing new files After you complete edits Tell the user a summary of what you did.\n\n\
             Available tools:\n\
             {}\n\
             Guidelines:\n\
             - Be concise in your responses.\n\
             - Show file paths clearly when working with files.\n\
-            - Follow standard safety guidelines and perform edits with high accuracy.\n",
+            - Follow standard safety guidelines and perform edits with high accuracy.\n\
+            - When writing files, keep content under 300 lines per write call. If a file is longer, split it into multiple smaller files or write it in chunks using the edit tool.\n\
+            - Use web_search to look up documentation, find solutions, check API references, or get current information. Always search before guessing about APIs, libraries, or fixes you are not 100% sure about.\n\
+            - When you encounter an error you don't recognize, web_search for solutions before trying random fixes.\n\
+            - Prefix search queries with the language/framework name for better results (e.g. \"Rust tokio spawn example\", \"Next.js app router redirect\").\n",
             tools_list
         );
 

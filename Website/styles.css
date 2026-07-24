@@ -1,5 +1,5 @@
 /* ========================================
-   Sparky Website — Redesigned
+   Sparky Website - Redesigned
    Editorial style, warm, feature-first.
    ======================================== */
 
@@ -33,6 +33,14 @@ body {
   color: var(--text);
   line-height: 1.6;
   -webkit-font-smoothing: antialiased;
+  font-variant-emoji: text;
+  user-select: none; -webkit-user-select: none;
+}
+a, code, pre, .doc-code, .compat-list li, .faq-item, .example q,
+.privacy-item p strong, .btn-primary, .btn-secondary, .dl-btn, .nav-download,
+input, textarea, [contenteditable] {
+  user-select: auto; -webkit-user-select: auto;
+}
 }
 a { text-decoration: none; color: inherit; }
 img { max-width: 100%; display: block; }
@@ -91,7 +99,7 @@ strong { font-weight: 600; }
 /* ========================================
    Hero
    ======================================== */
-.hero { padding: 140px 0 56px; }
+.hero { padding: 140px 0 32px; }
 .hero-tag {
   display: inline-block;
   font-size: 10px; font-weight: 600; letter-spacing: 1px;
@@ -107,7 +115,7 @@ strong { font-weight: 600; }
   font-size: 16px; color: var(--text-secondary); line-height: 1.7;
   max-width: 600px; margin-top: 16px;
 }
-.hero-actions { display: flex; align-items: center; gap: 16px; flex-wrap: wrap; margin-top: 32px; }
+.hero-actions { display: flex; align-items: center; gap: 16px; flex-wrap: wrap; margin-top: 48px; }
 .btn-primary {
   display: inline-flex; align-items: center; gap: 8px;
   padding: 12px 24px; background: var(--bg-dark); color: var(--text-inverse);
@@ -126,7 +134,7 @@ strong { font-weight: 600; }
 .btn-secondary svg { width: 12px; height: 12px; }
 
 /* ========================================
-   Feature grid — 2 columns, clean
+   Feature grid - 2 columns, clean
    ======================================== */
 .feature-grid { 
   display: grid; grid-template-columns: 1fr 1fr; gap: 0;
@@ -172,7 +180,7 @@ strong { font-weight: 600; }
 }
 
 /* ========================================
-   How it works — 3 steps
+   How it works - 3 steps
    ======================================== */
 .steps { margin-top: 36px; }
 .step {
@@ -233,8 +241,8 @@ strong { font-weight: 600; }
   line-height: 1.6;
   quotes: none;
 }
-.example q::before { content: '\201C'; }
-.example q::after { content: '\201D'; }
+.example q::before { content: '"'; }
+.example q::after { content: '"'; }
 .example span {
   font-size: 13px; color: var(--text-secondary); line-height: 1.6;
 }
@@ -258,7 +266,7 @@ strong { font-weight: 600; }
   margin-bottom: 5px; padding-left: 14px; position: relative;
 }
 .compat-list li::before {
-  content: '\2014'; position: absolute; left: 0;
+  content: '-'; position: absolute; left: 0;
   color: var(--accent);
 }
 
@@ -309,9 +317,9 @@ strong { font-weight: 600; }
 .faq-item > div ul { margin: 6px 0 0 16px; }
 .faq-item > div li {
   font-size: 13px; color: var(--text-secondary);
-  line-height: 1.7; margin-bottom: 3px;
+  line-height: 1.7; margin-bottom: 4px;
 }
-.faq-item > div li code { font-size: 0.85em; background: var(--bg-subtle); padding: 1px 4px; border-radius: 3px; }
+.faq-item > div li code { font-size: 0.85em; background: var(--bg-subtle); padding: 2px 6px; border-radius: 3px; }
 
 /* ========================================
    CTA
@@ -338,28 +346,28 @@ strong { font-weight: 600; }
 .footer-links a:hover { color: var(--text); }
 
 /* ========================================
-   Page hero (docs, download, changelog)
+   Page hero (docs, download, changelog) - matches product hero
    ======================================== */
-.page-hero { padding: 130px 0 48px; }
+.page-hero { padding: 140px 0 56px; }
 .page-hero h1 {
-  font-family: var(--font-serif); font-size: 42px; font-weight: 400;
-  line-height: 1.1; letter-spacing: -0.3px;
+  font-family: var(--font-serif); font-size: 54px; font-weight: 400;
+  line-height: 1.08; letter-spacing: -0.6px; max-width: 720px;
 }
 .page-hero h1 em { font-style: italic; color: var(--accent); }
 .page-hero p {
-  font-size: 14px; color: var(--text-secondary); line-height: 1.7;
-  margin-top: 12px; max-width: 520px;
+  font-size: 16px; color: var(--text-secondary); line-height: 1.7;
+  margin-top: 16px; max-width: 600px;
 }
 
 /* ========================================
    Download page
    ======================================== */
-.dl-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 20px; padding: 32px 0; }
+.dl-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 24px; padding: 32px 0; }
 .dl-card {
   border: 1px solid var(--border); border-radius: 6px; padding: 32px;
 }
-.dl-card h3 { font-family: var(--font-serif); font-size: 24px; font-weight: 400; margin-bottom: 6px; }
-.dl-card p { font-size: 13px; color: var(--text-secondary); line-height: 1.6; margin-bottom: 0; }
+.dl-card h3 { font-family: var(--font-serif); font-size: 24px; font-weight: 400; margin-bottom: 8px; }
+.dl-card p { font-size: 13px; color: var(--text-secondary); line-height: 1.7; margin-bottom: 0; }
 .dl-card-footer { margin-top: 20px; display: flex; align-items: center; gap: 12px; }
 .dl-btn {
   display: inline-flex; align-items: center; gap: 6px;
@@ -376,21 +384,38 @@ strong { font-weight: 600; }
   max-width: 560px; line-height: 1.7;
 }
 .dl-note a { color: var(--accent); text-decoration: underline; }
+.dl-manual { margin-top: -8px; margin-bottom: 32px; }
+.dl-manual-toggle {
+  font-size: 12px; color: var(--text-muted); cursor: pointer;
+  text-decoration: underline; text-decoration-style: dotted;
+}
+.dl-manual-toggle:hover { color: var(--accent); }
+.dl-manual-links {
+  display: none; flex-direction: column; gap: 6px;
+  margin-top: 10px; padding: 12px 16px;
+  background: var(--bg-subtle); border-radius: 6px;
+  max-width: 260px;
+}
+.dl-manual.open .dl-manual-links { display: flex; }
+.dl-manual-links a {
+  font-size: 13px; color: var(--text-secondary);
+}
+.dl-manual-links a:hover { color: var(--accent); }
 
 /* ========================================
    Docs
    ======================================== */
-.docs-section { margin-top: 56px; }
+.docs-section { margin-top: 48px; }
 .docs-section > .label { margin-top: 0; }
 .docs-section h2 {
-  font-family: var(--font-serif); font-size: 30px; font-weight: 400;
-  line-height: 1.15; max-width: 480px;
+  font-family: var(--font-serif); font-size: 36px; font-weight: 400;
+  line-height: 1.12; max-width: 500px; letter-spacing: -0.2px;
 }
 .docs-section h2 em { font-style: italic; color: var(--accent); }
 
 .doc-step {
   display: grid; grid-template-columns: 28px 1fr; gap: 14px;
-  padding: 22px 0; border-bottom: 1px solid var(--border-light);
+  padding: 24px 0; border-bottom: 1px solid var(--border-light);
 }
 .doc-step:last-child { border-bottom: none; }
 .doc-step-n {
@@ -398,22 +423,22 @@ strong { font-weight: 600; }
   border-radius: 4px; display: flex; align-items: center; justify-content: center;
   font-size: 11px; font-weight: 600; font-family: var(--font-mono);
 }
-.doc-step h4 { font-size: 14px; font-weight: 600; margin-bottom: 2px; }
-.doc-step p { font-size: 13px; color: var(--text-secondary); line-height: 1.6; }
+.doc-step h4 { font-size: 14px; font-weight: 600; margin-bottom: 4px; }
+.doc-step p { font-size: 13px; color: var(--text-secondary); line-height: 1.7; }
 .doc-step ul { list-style: none; margin-top: 6px; }
 .doc-step ul li {
   font-size: 13px; color: var(--text-secondary); line-height: 1.7;
-  padding-left: 14px; position: relative; margin-bottom: 3px;
+  padding-left: 14px; position: relative; margin-bottom: 4px;
 }
 .doc-step ul li::before {
-  content: '\2014'; position: absolute; left: 0; color: var(--accent);
+  content: '-'; position: absolute; left: 0; color: var(--accent);
 }
 
 .doc-code {
   background: var(--bg-dark); border-radius: 6px;
   padding: 14px 18px; font-family: var(--font-mono);
   font-size: 12px; line-height: 1.7;
-  max-width: 560px; margin: 10px 0;
+  max-width: 600px; margin: 12px 0;
   color: rgba(240, 235, 230, 0.5);
   overflow-x: auto;
 }
@@ -424,15 +449,15 @@ strong { font-weight: 600; }
   margin-top: 10px;
 }
 .doc-detail summary {
-  font-size: 13px; font-weight: 500; cursor: pointer;
+  font-size: 14px; font-weight: 500; cursor: pointer;
   color: var(--text); list-style: none;
   display: flex; align-items: center; gap: 6px;
 }
 .doc-detail summary::-webkit-details-marker { display: none; }
 .doc-detail summary:hover { color: var(--accent); }
 .doc-detail > div {
-  margin-top: 8px; font-size: 13px; color: var(--text-secondary);
-  line-height: 1.7; max-width: 560px;
+  margin-top: 10px; font-size: 13px; color: var(--text-secondary);
+  line-height: 1.7; max-width: 600px;
 }
 .doc-detail > div ol { margin: 6px 0 0 18px; }
 .doc-detail > div ol li { margin-bottom: 4px; }
@@ -448,12 +473,13 @@ strong { font-weight: 600; }
 .cl-meta { position: sticky; top: 84px; height: fit-content; }
 .cl-version { font-size: 12px; font-weight: 600; color: var(--accent); font-family: var(--font-mono); }
 .cl-date { font-size: 11px; color: var(--text-muted); margin-top: 2px; }
+
 .cl-body ul { list-style: none; }
 .cl-body li {
   font-size: 13px; color: var(--text-secondary); line-height: 1.7;
-  margin-bottom: 4px; padding-left: 14px; position: relative;
+  margin-bottom: 5px; padding-left: 14px; position: relative;
 }
-.cl-body li::before { content: '\2013'; position: absolute; left: 2px; color: var(--accent); }
+.cl-body li::before { content: '-'; position: absolute; left: 2px; color: var(--accent); }
 
 /* ========================================
    Responsive

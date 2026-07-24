@@ -5,6 +5,7 @@ use crate::grep::GrepTool;
 use crate::ls::LsTool;
 use crate::read::ReadTool;
 use crate::tool::Tool;
+use crate::web_search::WebSearchTool;
 use crate::write::WriteTool;
 use sparky_ai::ToolParamSchema;
 use sparky_config::ToolOutputLimits;
@@ -29,6 +30,7 @@ impl ToolRegistry {
         reg.register(Arc::new(BashTool::new(limits.bash_bytes)));
         reg.register(Arc::new(LsTool));
         reg.register(Arc::new(GrepTool));
+        reg.register(Arc::new(WebSearchTool));
         reg.register(Arc::new(FindTool));
         reg
     }
