@@ -61,33 +61,26 @@ jobs:
           CSC_LINK: ${{ secrets.CSC_LINK }}
           CSC_KEY_PASSWORD: ${{ secrets.CSC_KEY_PASSWORD }}
 
-      - name: List release artifacts
-        run: ls -la t3code-main/t3code-main/release/ || ls -la release/ || echo "checking..."
-        working-directory: t3code-main/t3code-main
+      - name: Upload DMG to release
+        if: startsWith(github.ref, 'refs/tags/v')
+        run: |
+          gh release upload "${GITHUB_REF_NAME}" release/Sparky-x64.dmg --clobber
+          gh release upload "${GITHUB_REF_NAME}" release/Sparky-x64.dmg.blockmap --clobber
+          gh release upload "${GITHUB_REF_NAME}" release/Sparky-x64.zip --clobber
+          gh release upload "${GITHUB_REF_NAME}" release/latest-mac.yml --clobber
+        env:
+          GH_TOKEN: ${{ github.token }}
 
-      - uses: actions/upload-artifact@v4
-        with:
-          name: Sparky-macOS
-          path: t3code-main/t3code-main/release/*.dmg
-          if-no-files-found: error
-
-      - uses: actions/upload-artifact@v4
-        with:
-          name: Sparky-macOS
-          path: t3code-main/t3code-main/release/*.dmg.blockmap
-          if-no-files-found: warn
-
-      - uses: actions/upload-artifact@v4
-        with:
-          name: Sparky-macOS
-          path: t3code-main/t3code-main/release/*.zip
-          if-no-files-found: warn
-
-      - uses: actions/upload-artifact@v4
-        with:
-          name: latest-mac-x64.yml
-          path: t3code-main/t3code-main/release/latest-mac.yml
-          if-no-files-found: warn
+      - name: Upload DMG to temp release (workflow_dispatch)
+        if: github.event_name == 'workflow_dispatch'
+        run: |
+          RELEASE_TAG="preview-${GITHUB_RUN_ID}-x64"
+          gh release create "$RELEASE_TAG" release/Sparky-x64.dmg --title "Sparky macOS x64 (preview)" --notes "Preview build from workflow #${GITHUB_RUN_ID}" --prerelease || true
+          gh release upload "$RELEASE_TAG" release/Sparky-x64.dmg --clobber || true
+          gh release upload "$RELEASE_TAG" release/Sparky-x64.dmg.blockmap --clobber || true
+          gh release upload "$RELEASE_TAG" release/Sparky-x64.zip --clobber || true
+        env:
+          GH_TOKEN: ${{ github.token }}
 
   build-macos-arm64:
     runs-on: macos-latest
@@ -140,33 +133,26 @@ jobs:
           CSC_LINK: ${{ secrets.CSC_LINK }}
           CSC_KEY_PASSWORD: ${{ secrets.CSC_KEY_PASSWORD }}
 
-      - name: List release artifacts
-        run: ls -la t3code-main/t3code-main/release/ || ls -la release/ || echo "checking..."
-        working-directory: t3code-main/t3code-main
+      - name: Upload DMG to release
+        if: startsWith(github.ref, 'refs/tags/v')
+        run: |
+          gh release upload "${GITHUB_REF_NAME}" release/Sparky-arm64.dmg --clobber
+          gh release upload "${GITHUB_REF_NAME}" release/Sparky-arm64.dmg.blockmap --clobber
+          gh release upload "${GITHUB_REF_NAME}" release/Sparky-arm64.zip --clobber
+          gh release upload "${GITHUB_REF_NAME}" release/latest-mac.yml --clobber
+        env:
+          GH_TOKEN: ${{ github.token }}
 
-      - uses: actions/upload-artifact@v4
-        with:
-          name: Sparky-macOS
-          path: t3code-main/t3code-main/release/*.dmg
-          if-no-files-found: error
-
-      - uses: actions/upload-artifact@v4
-        with:
-          name: Sparky-macOS
-          path: t3code-main/t3code-main/release/*.dmg.blockmap
-          if-no-files-found: warn
-
-      - uses: actions/upload-artifact@v4
-        with:
-          name: Sparky-macOS
-          path: t3code-main/t3code-main/release/*.zip
-          if-no-files-found: warn
-
-      - uses: actions/upload-artifact@v4
-        with:
-          name: latest-mac-arm64.yml
-          path: t3code-main/t3code-main/release/latest-mac.yml
-          if-no-files-found: warn
+      - name: Upload DMG to temp release (workflow_dispatch)
+        if: github.event_name == 'workflow_dispatch'
+        run: |
+          RELEASE_TAG="preview-${GITHUB_RUN_ID}-arm64"
+          gh release create "$RELEASE_TAG" release/Sparky-arm64.dmg --title "Sparky macOS arm64 (preview)" --notes "Preview build from workflow #${GITHUB_RUN_ID}" --prerelease || true
+          gh release upload "$RELEASE_TAG" release/Sparky-arm64.dmg --clobber || true
+          gh release upload "$RELEASE_TAG" release/Sparky-arm64.dmg.blockmap --clobber || true
+          gh release upload "$RELEASE_TAG" release/Sparky-arm64.zip --clobber || true
+        env:
+          GH_TOKEN: ${{ github.token }}
 
   build-windows:
     runs-on: windows-latest
@@ -212,43 +198,32 @@ jobs:
         env:
           NODE_ENV: production
 
-      - name: List release artifacts
-        run: dir t3code-main\t3code-main\release\ || dir release\ || echo checking...
+      - name: Upload EXE to release
+        if: startsWith(github.ref, 'refs/tags/v')
         shell: pwsh
-        working-directory: t3code-main/t3code-main
+        run: |
+          gh release upload "$env:GITHUB_REF_NAME" release/Sparky-x64.exe --clobber
+          gh release upload "$env:GITHUB_REF_NAME" release/Sparky-x64.exe.blockmap --clobber
+          gh release upload "$env:GITHUB_REF_NAME" release/latest.yml --clobber
+        env:
+          GH_TOKEN: ${{ github.token }}
 
-      - uses: actions/upload-artifact@v4
-        with:
-          name: Sparky-Windows
-          path: t3code-main/t3code-main/release/*.exe
-          if-no-files-found: error
-
-      - uses: actions/upload-artifact@v4
-        with:
-          name: Sparky-Windows
-          path: t3code-main/t3code-main/release/*.exe.blockmap
-          if-no-files-found: warn
-
-      - uses: actions/upload-artifact@v4
-        with:
-          name: latest-windows.yml
-          path: t3code-main/t3code-main/release/latest.yml
-          if-no-files-found: warn
+      - name: Upload EXE to temp release (workflow_dispatch)
+        if: github.event_name == 'workflow_dispatch'
+        shell: pwsh
+        run: |
+          $RELEASE_TAG = "preview-${env:GITHUB_RUN_ID}-win"
+          gh release create "$RELEASE_TAG" release/Sparky-x64.exe --title "Sparky Windows (preview)" --notes "Preview build from workflow #${env:GITHUB_RUN_ID}" --prerelease
+        env:
+          GH_TOKEN: ${{ github.token }}
 
   release:
     needs: [build-macos-x64, build-macos-arm64, build-windows]
     if: startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/download-artifact@v4
-      - uses: softprops/action-gh-release@v2
-        with:
-          files: |
-            Sparky-macOS/*.dmg
-            Sparky-macOS/*.zip
-            Sparky-Windows/*.exe
-            latest-mac-x64.yml/latest-mac.yml
-            latest-mac-arm64.yml/latest-mac.yml
-            latest-windows.yml/latest.yml
-          generate_release_notes: false
-          fail_on_unmatched_files: false
+      - name: Finalize release
+        run: |
+          gh release edit "${GITHUB_REF_NAME}" --draft=false --latest
+        env:
+          GH_TOKEN: ${{ github.token }}
