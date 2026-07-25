@@ -491,13 +491,8 @@ impl AgentLoop {
         F: FnMut(&AssistantMessageEvent),
     {
         let tools_schemas = self.tool_registry.get_schemas();
-        let tool_descriptions: Vec<(String, String)> = tools_schemas
-            .iter()
-            .map(|t| (t.name.clone(), t.description.clone()))
-            .collect();
 
         let prompt_builder = PromptBuilder::new(&self.options.cwd)
-            .with_tools(tool_descriptions)
             .with_append_prompt(self.options.append_system_prompt.clone());
         let system_prompt = prompt_builder.build().await;
 
