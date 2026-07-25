@@ -61,22 +61,26 @@ jobs:
           CSC_LINK: ${{ secrets.CSC_LINK }}
           CSC_KEY_PASSWORD: ${{ secrets.CSC_KEY_PASSWORD }}
 
+      - name: List release artifacts
+        run: ls -la t3code-main/t3code-main/release/ || ls -la release/ || echo "checking..."
+        working-directory: t3code-main/t3code-main
+
       - uses: actions/upload-artifact@v4
         with:
           name: Sparky-macOS
-          path: t3code-main/t3code-main/release/Sparky-x64.dmg
+          path: t3code-main/t3code-main/release/*.dmg
           if-no-files-found: error
 
       - uses: actions/upload-artifact@v4
         with:
           name: Sparky-macOS
-          path: t3code-main/t3code-main/release/Sparky-x64.dmg.blockmap
+          path: t3code-main/t3code-main/release/*.dmg.blockmap
           if-no-files-found: warn
 
       - uses: actions/upload-artifact@v4
         with:
           name: Sparky-macOS
-          path: t3code-main/t3code-main/release/Sparky-x64.zip
+          path: t3code-main/t3code-main/release/*.zip
           if-no-files-found: warn
 
       - uses: actions/upload-artifact@v4
@@ -136,22 +140,26 @@ jobs:
           CSC_LINK: ${{ secrets.CSC_LINK }}
           CSC_KEY_PASSWORD: ${{ secrets.CSC_KEY_PASSWORD }}
 
+      - name: List release artifacts
+        run: ls -la t3code-main/t3code-main/release/ || ls -la release/ || echo "checking..."
+        working-directory: t3code-main/t3code-main
+
       - uses: actions/upload-artifact@v4
         with:
           name: Sparky-macOS
-          path: t3code-main/t3code-main/release/Sparky-arm64.dmg
+          path: t3code-main/t3code-main/release/*.dmg
           if-no-files-found: error
 
       - uses: actions/upload-artifact@v4
         with:
           name: Sparky-macOS
-          path: t3code-main/t3code-main/release/Sparky-arm64.dmg.blockmap
+          path: t3code-main/t3code-main/release/*.dmg.blockmap
           if-no-files-found: warn
 
       - uses: actions/upload-artifact@v4
         with:
           name: Sparky-macOS
-          path: t3code-main/t3code-main/release/Sparky-arm64.zip
+          path: t3code-main/t3code-main/release/*.zip
           if-no-files-found: warn
 
       - uses: actions/upload-artifact@v4
@@ -204,16 +212,21 @@ jobs:
         env:
           NODE_ENV: production
 
+      - name: List release artifacts
+        run: dir t3code-main\t3code-main\release\ || dir release\ || echo checking...
+        shell: pwsh
+        working-directory: t3code-main/t3code-main
+
       - uses: actions/upload-artifact@v4
         with:
           name: Sparky-Windows
-          path: t3code-main/t3code-main/release/Sparky-x64.exe
+          path: t3code-main/t3code-main/release/*.exe
           if-no-files-found: error
 
       - uses: actions/upload-artifact@v4
         with:
           name: Sparky-Windows
-          path: t3code-main/t3code-main/release/Sparky-x64.exe.blockmap
+          path: t3code-main/t3code-main/release/*.exe.blockmap
           if-no-files-found: warn
 
       - uses: actions/upload-artifact@v4
@@ -231,9 +244,9 @@ jobs:
       - uses: softprops/action-gh-release@v2
         with:
           files: |
-            Sparky-macOS/Sparky-x64.dmg
-            Sparky-macOS/Sparky-arm64.dmg
-            Sparky-Windows/Sparky-x64.exe
+            Sparky-macOS/*.dmg
+            Sparky-macOS/*.zip
+            Sparky-Windows/*.exe
             latest-mac-x64.yml/latest-mac.yml
             latest-mac-arm64.yml/latest-mac.yml
             latest-windows.yml/latest.yml
