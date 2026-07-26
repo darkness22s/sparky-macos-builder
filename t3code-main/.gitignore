@@ -1,0 +1,8 @@
+
+# Temp render/generation scripts
+render-*.html
+render-*.py
+icon-gen*.py
+gen-icons.py
+assets/prod/logo-*.png
+assets/prod/sphere-*.png
