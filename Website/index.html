@@ -4,7 +4,7 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Sparky - An AI coder for your desktop</title>
-  <link rel="stylesheet" href="styles.css">
+  <link rel="stylesheet" href="styles.css?v=4">
 </head>
 <body>
   <nav class="nav">
@@ -12,7 +12,7 @@
       <a href="index.html" class="nav-logo"><img src="logo.svg" alt="Sparky"> Sparky</a>
       <div class="nav-links">
         <a href="index.html" class="active">Product</a>
-        <a href="docs.html">Docs</a>
+        <a href="docs/overview.html">Docs</a>
         <a href="changelog.html">Changelog</a>
       </div>
       <div class="nav-right">
@@ -26,9 +26,9 @@
     <div class="container">
       <div class="hero-tag">Sparky · Desktop AI coding assistant</div>
       <h1>Point it at a project<br>and tell it what to do.<br><em>In plain English.</em></h1>
-      <p class="hero-summary">Sparky is a desktop app that reads your code, makes changes, runs commands, and searches your project - using the AI model you already have. ChatGPT, Claude, Gemini, Grok: pick one, bring your own account, and start working.</p>
+      <p class="hero-summary">Sparky is a desktop app that reads your code, makes changes, runs commands, and searches your project - using the AI model you already have. Anthropic, OpenAI, Google, OpenCode Zen: bring your own account, and start working.</p>
       <div class="hero-actions">
-        <a id="hero-dl-btn" class="btn-primary" style="cursor:pointer;">Download for <span id="hero-os-name">Windows</span><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M3 8h10M9 4l4 4-4 4"/></svg></a>
+        <a id="hero-dl-btn" class="btn-primary" href="https://sparky.llc/get">Download for <span id="hero-os-name">Windows</span><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M3 8h10M9 4l4 4-4 4"/></svg></a>
         <a href="download.html" class="btn-secondary">Other platforms<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M4 12L12 4M12 4H6M12 4v6"/></svg></a>
       </div>
     </div>
@@ -41,31 +41,30 @@
       <h2>All the tools you need<br><em>for everyday coding.</em></h2>
 
       <div class="feature-grid">
-        <div class="feature-item">
+        <a href="docs/read-edit.html" class="feature-item" style="text-decoration:none;">
           <h3><span>&gt;</span> Read and edit files</h3>
           <p>Open any text file, make changes, and see a before-and-after diff before saving. Works with code, config files, markdown - anything text-based.</p>
-        </div>
-        <div class="feature-item">
+        </a>
+        <a href="docs/terminal.html" class="feature-item" style="text-decoration:none;">
           <h3><span>&gt;</span> Run terminal commands</h3>
           <p>Build, test, install, lint. Sparky runs any command in your project's terminal and shows you the full output. You set the timeout, it handles the rest.</p>
-        </div>
-        <div class="feature-item">
+        </a>
+        <a href="docs/search.html" class="feature-item" style="text-decoration:none;">
           <h3><span>&gt;</span> Search across your project</h3>
           <p>Find functions, variables, or any text pattern across your entire codebase. Search by pattern or by filename - whatever gets you there fastest.</p>
-        </div>
-        <div class="feature-item">
+        </a>
+        <a href="docs/git.html" class="feature-item" style="text-decoration:none;">
           <h3><span>&gt;</span> Git operations</h3>
           <p>Stage changes, commit, push, pull, switch branches. Works with GitHub, GitLab, or your own Git server - whatever you already use.</p>
-        </div>
-        <div class="feature-item">
+        </a>
+        <a href="docs/preview.html" class="feature-item" style="text-decoration:none;">
           <h3><span>&gt;</span> Preview websites</h3>
           <p>Open your HTML and CSS projects in a browser from inside Sparky. See what you're building without setting up a separate dev server for simple projects.</p>
-        </div>
-
-        <div class="feature-item">
+        </a>
+        <a href="docs/web-search.html" class="feature-item" style="text-decoration:none;">
           <h3><span>&gt;</span> Web search</h3>
           <p>Look up documentation, find solutions, fetch references using DuckDuckGo. Results show their source so you can check them yourself.</p>
-        </div>
+        </a>
       </div>
     </div>
   </section>
@@ -169,11 +168,10 @@
         <div class="compat-cat">
           <h3>AI models</h3>
           <ul class="compat-list">
-            <li>ChatGPT (GPT-5.5, GPT-5.6)</li>
-            <li>Claude (Sonnet 5, Opus 4.8)</li>
-            <li>Google Gemini 3.1 Pro</li>
-            <li>Grok 4 from xAI</li>
-            <li>Local models via Ollama, LM Studio</li>
+            <li><a href="https://console.anthropic.com/" target="_blank" rel="noopener">Anthropic (Claude)</a></li>
+            <li><a href="https://platform.openai.com/api-keys" target="_blank" rel="noopener">OpenAI (GPT)</a></li>
+            <li><a href="https://aistudio.google.com/app/apikey" target="_blank" rel="noopener">Google (Gemini)</a></li>
+            <li><a href="https://opencode.ai/" target="_blank" rel="noopener">OpenCode Zen</a></li>
           </ul>
         </div>
         <div class="compat-cat">
@@ -237,19 +235,19 @@
         <details class="faq-item">
           <summary>Does my code leave my machine?</summary>
           <div>
-            <p>Your code is sent to the AI you chose when you ask for help - that's how the AI sees it and works with it. Sparky itself doesn't run servers or store your data. If you use a local AI model, nothing leaves your machine at all.</p>
+            <p>Your code is sent to the AI you chose when you ask for help — that's how the AI sees it and works with it. Sparky itself doesn't run servers or store your data. Nothing leaves your machine unless you send it to the AI provider.</p>
           </div>
         </details>
         <details class="faq-item">
           <summary>Can I use it without internet?</summary>
           <div>
-            <p>If you're running a local AI model, yes - no internet needed once it's set up. For cloud models, you need a connection, same as any other tool.</p>
+            <p>Yes. Sparky runs locally on your machine — no cloud server, no separate account required. You just need an internet connection to reach your chosen AI provider.</p>
           </div>
         </details>
         <details class="faq-item">
           <summary>What if Sparky makes a wrong change?</summary>
           <div>
-            <p>In Supervised mode, you see every change before it happens. In Full Access mode, everything is still logged. And since Sparky works with Git, you can undo changes with one command. For important work, Supervised mode is the safe bet.</p>
+            <p>Sparky shows you what changed and you can undo it with one command — it works with Git and everything is logged. For important work, you can review changes before they're committed.</p>
           </div>
         </details>
         <details class="faq-item">
@@ -261,7 +259,7 @@
         <details class="faq-item">
           <summary>How do I get started?</summary>
           <div>
-            <p>Download the app, add your AI accounts in Settings, point it at a project, and tell it what to do. No signup, no onboarding wizards. The <a href="docs.html" style="color:var(--accent);text-decoration:underline;">Docs</a> page has specifics for each AI provider.</p>
+            <p>Download the app, add your AI accounts in Settings, point it at a project, and tell it what to do. No signup, no onboarding wizards. The <a href="docs/overview.html" style="color:var(--accent);text-decoration:underline;">Docs</a> page has specifics for each AI provider.</p>
           </div>
         </details>
       </div>
@@ -344,7 +342,7 @@
         <div class="footer-logo"><img src="logo.svg" alt="Sparky"><span>Sparky</span></div>
         <span class="footer-tagline">local · private · your call</span>
         <div class="footer-links">
-          <a href="docs.html">Docs</a>
+          <a href="docs/overview.html">Docs</a>
           <a href="changelog.html">Changelog</a>
           <a href="download.html">Download</a>
         </div>

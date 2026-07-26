@@ -4,7 +4,7 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Download - Sparky</title>
-  <link rel="stylesheet" href="styles.css">
+  <link rel="stylesheet" href="styles.css?v=4">
 </head>
 <body>
   <nav class="nav">
@@ -12,7 +12,7 @@
       <a href="index.html" class="nav-logo"><img src="logo.svg" alt="Sparky"> Sparky</a>
       <div class="nav-links">
         <a href="index.html">Product</a>
-        <a href="docs.html">Docs</a>
+        <a href="docs/overview.html">Docs</a>
         <a href="changelog.html">Changelog</a>
       </div>
       <div class="nav-right">
@@ -32,38 +32,29 @@
   <section class="section" style="background:var(--bg-subtle); padding-bottom:0;">
     <div class="container">
       <div class="dl-grid">
-        <div class="dl-card" data-os="win">
+        <div class="dl-card" id="dl-card-win">
           <h3>Windows</h3>
           <p>Windows 10 or 11, 64-bit. Full desktop app with project management, terminal, diff viewer, and system tray support.</p>
           <div class="dl-card-footer">
             <a href="https://sparky.llc/get" class="dl-btn">Download .exe<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M3 8h10M9 4l4 4-4 4"/></svg></a>
-            <span class="dl-version">v0.0.28 (301 MB)</span>
           </div>
         </div>
-        <div class="dl-card" data-os="mac">
+        <div class="dl-card" id="dl-card-mac">
           <h3>macOS</h3>
-          <p>macOS 13 or later. The installer auto-detects your Mac's architecture (Intel or Apple Silicon).</p>
+          <p>macOS 13 or later. Supports both Intel and Apple Silicon.</p>
           <div class="dl-card-footer">
             <a href="https://sparky.llc/get?platform=mac" class="dl-btn" id="mac-dl-btn">Download .dmg<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M3 8h10M9 4l4 4-4 4"/></svg></a>
-            <span class="dl-version">v0.0.28 · ARM64 + Intel</span>
           </div>
         </div>
-        <div class="dl-card" data-os="linux">
+        <div class="dl-card">
           <h3>Linux</h3>
-          <p>Any modern distro with a desktop environment. Native Linux build is in development. The CLI binary works on most Linux systems.</p>
+          <p>Linux desktop build is in development.</p>
           <div class="dl-card-footer">
             <span class="dl-version">Coming soon</span>
           </div>
         </div>
       </div>
-      <div class="dl-manual" id="dl-manual">
-        <a href="#" onclick="document.getElementById('dl-manual').classList.toggle('open');return false;" class="dl-manual-toggle">Not running <span id="dl-os-badge2">Windows</span>? See all platforms ↓</a>
-        <div class="dl-manual-links">
-          <a href="https://sparky.llc/get" data-os-hide="win">Windows (.exe)</a>
-          <a href="https://sparky.llc/get?platform=mac" data-os-hide="mac">macOS ARM64 (.dmg)</a>
-          <a href="https://sparky.llc/get?platform=macx64" data-os-hide="macx64">macOS Intel (.dmg)</a>
-        </div>
-      </div>
+      <p class="dl-meta">Version <strong id="dl-version">0.0.29</strong> &mdash; <a href="changelog.html">What's new</a></p>
     </div>
   </section>
 
@@ -71,11 +62,7 @@
     <div class="container">
       <p class="dl-note">
         <strong>Windows:</strong> SmartScreen may show a warning since Sparky isn't code-signed yet — click <strong>"More info"</strong> then <strong>"Run anyway"</strong> to proceed.<br>
-        <strong>macOS:</strong> Gatekeeper will block the unsigned app — right-click the DMG and select <strong>"Open"</strong> then <strong>"Open"</strong> again in the dialog to bypass.<br>
-        Source code is available on <a href="https://github.com/darkness22s/Sparky">GitHub</a> if you prefer to build from source.
-      </p>
-      <p class="dl-note" style="padding-bottom:0;">
-        <strong>Command line version:</strong> The Rust CLI binary is included in the desktop installer. If you prefer working in the terminal, install the app and run <code>sparky</code> from your terminal, or download the standalone CLI binary from the <a href="https://github.com/darkness22s/Sparky">GitHub releases</a> page.
+        <strong>macOS:</strong> Gatekeeper will block the unsigned app — right-click the DMG and select <strong>"Open"</strong> then <strong>"Open"</strong> again in the dialog to bypass.
       </p>
     </div>
   </section>
@@ -86,32 +73,13 @@
   if (/Mac|Darwin/.test(ua)) os='mac';
   else if (/Win/.test(ua)) os='win';
   else if (/Linux/.test(ua)&&!/Android/.test(ua)) os='linux';
-
   var names={win:'Windows',mac:'macOS',linux:'Linux'};
+  var badge=document.getElementById('dl-os-badge');
+  if(badge) badge.textContent=names[os]||'Windows';
 
-  var cards=document.querySelectorAll('.dl-card');
-  for(var i=0;i<cards.length;i++){
-    var card=cards[i];
-    var cardOs=card.getAttribute('data-os');
-    if(cardOs&&cardOs!==os){
-      card.style.display='none';
-    }
-  }
-
-  var osBadge=document.getElementById('dl-os-badge');
-  if(osBadge) osBadge.textContent=names[os]||'Windows';
-
-  var osBadge2=document.getElementById('dl-os-badge2');
-  if(osBadge2) osBadge2.textContent=names[os]||'Windows';
-
-  var osBtns=document.querySelectorAll('[data-os-hide]');
-  for(var i=0;i<osBtns.length;i++){
-    var btn=osBtns[i];
-    var btnOs=btn.getAttribute('data-os-hide');
-    if(btnOs&&btnOs!==os){
-      btn.style.display='none';
-    }
-  }
+  // Highlight recommended card based on OS
+  var card = document.getElementById('dl-card-'+os);
+  if (card) card.classList.add('dl-recommended');
 })();
 </script>
 
@@ -121,7 +89,7 @@
         <div class="footer-logo"><img src="logo.svg" alt="Sparky"><span>Sparky</span></div>
         <span class="footer-tagline">local · private · your call</span>
         <div class="footer-links">
-          <a href="docs.html">Docs</a>
+          <a href="docs/overview.html">Docs</a>
           <a href="changelog.html">Changelog</a>
           <a href="download.html">Download</a>
         </div>
