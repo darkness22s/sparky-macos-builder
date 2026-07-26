@@ -1,7 +1,6 @@
 import { useEffect, useState } from "react";
 import { CheckIcon, CloudIcon, Code2Icon } from "lucide-react";
 
-import { SPARKY_LOGO_URL } from "../branding";
 import {
   useClientSettings,
   useClientSettingsHydrated,
@@ -18,11 +17,6 @@ const USE_CASES = [
   "Automate engineering work",
 ] as const;
 
-const isDemoRenderer = () =>
-  typeof window !== "undefined" &&
-  window.location.hostname === "127.0.0.1" &&
-  window.location.port === "13823";
-
 export function OnboardingGate() {
   const hydrated = useClientSettingsHydrated();
   const settings = useClientSettings();
@@ -36,7 +30,7 @@ export function OnboardingGate() {
     setCloudSharing(settings.cloudDataSharingEnabled);
   }, [hydrated, settings.cloudDataSharingEnabled, settings.onboardingUseCase]);
 
-  if (isDemoRenderer() || !hydrated || settings.onboardingCompleted) return null;
+  if (!hydrated || settings.onboardingCompleted) return null;
 
   return (
     <div className="fixed inset-0 z-[200] grid place-items-center overflow-y-auto bg-background/96 p-4 text-foreground backdrop-blur-xl sm:p-8">
@@ -44,7 +38,7 @@ export function OnboardingGate() {
       <main className="relative w-full max-w-2xl overflow-hidden rounded-3xl border border-border bg-card shadow-2xl shadow-black/15">
         <header className="border-b border-border/70 px-6 py-6 sm:px-8">
           <div className="flex items-center gap-3">
-            <img alt="" className="size-11 object-contain" src={SPARKY_LOGO_URL} />
+            <img alt="" className="size-11 object-contain" src="/sparky-logo-small.svg" />
             <div>
               <p className="text-xs font-semibold uppercase tracking-[0.16em] text-primary">
                 Welcome to Sparky

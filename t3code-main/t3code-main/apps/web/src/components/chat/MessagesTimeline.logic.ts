@@ -205,54 +205,6 @@ export function normalizeCompactToolLabel(value: string): string {
   return value.replace(/\s+(?:complete|completed)\s*$/i, "").trim();
 }
 
-export type PreviewToolIconName =
-  | "eye"
-  | "globe"
-  | "mouse-pointer-click"
-  | "square-pen"
-  | "terminal";
-
-const PREVIEW_TOOL_PRESENTATIONS: Readonly<
-  Record<string, { readonly label: string; readonly iconName: PreviewToolIconName }>
-> = {
-  preview_status: { label: "Check browser", iconName: "globe" },
-  preview_open: { label: "Open browser", iconName: "globe" },
-  preview_navigate: { label: "Navigate browser", iconName: "globe" },
-  preview_resize: { label: "Resize browser", iconName: "globe" },
-  preview_snapshot: { label: "Inspect page", iconName: "eye" },
-  preview_click: { label: "Click page", iconName: "mouse-pointer-click" },
-  preview_type: { label: "Type on page", iconName: "square-pen" },
-  preview_press: { label: "Press browser key", iconName: "terminal" },
-  preview_scroll: { label: "Scroll page", iconName: "mouse-pointer-click" },
-  preview_evaluate: { label: "Run browser script", iconName: "terminal" },
-  preview_wait_for: { label: "Wait for page", iconName: "eye" },
-  preview_recording_start: { label: "Start browser recording", iconName: "globe" },
-  preview_recording_stop: { label: "Stop browser recording", iconName: "globe" },
-};
-
-export function resolvePreviewToolPresentation(
-  value: string,
-): { readonly label: string; readonly iconName: PreviewToolIconName } | null {
-  const normalized = normalizeCompactToolLabel(value);
-  const toolName = normalized.split("\u00b7").at(-1)?.trim().toLowerCase() ?? "";
-  const presentation = PREVIEW_TOOL_PRESENTATIONS[toolName];
-  if (presentation) {
-    return presentation;
-  }
-  if (!toolName.startsWith("preview_") || toolName.length === "preview_".length) {
-    return null;
-  }
-  const fallbackLabel = toolName
-    .slice("preview_".length)
-    .split("_")
-    .filter(Boolean)
-    .join(" ");
-  return {
-    label: `Browser ${fallbackLabel}`,
-    iconName: "globe",
-  };
-}
-
 export function resolveAssistantMessageCopyState({
   text,
   showCopyButton,

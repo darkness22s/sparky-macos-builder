@@ -1,13 +1,11 @@
 import React, { type SVGProps, useId } from "react";
-
-import { SPARKY_LOGO_URL } from "../branding";
 import { cn } from "~/lib/utils";
 
 export type Icon = React.FC<SVGProps<SVGSVGElement>>;
 
 export const SparkyIcon: Icon = (props) => (
   <svg {...props} viewBox="0 0 600 600" fill="none">
-    <image href={SPARKY_LOGO_URL} width="600" height="600" />
+    <image href="/sparky-logo-small.svg" width="600" height="600" />
   </svg>
 );
 
