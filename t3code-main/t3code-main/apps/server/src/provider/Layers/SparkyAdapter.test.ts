@@ -143,6 +143,22 @@ describe("Sparky session continuity", () => {
     );
   });
 
+  it("passes the desktop MCP endpoint without putting its bearer token on the command line", () => {
+    const args = makeSparkyProcessArgs({
+      cwd: "C:\\workspace",
+      prompt: "Test the page",
+      model: "opencode/deepseek-v4-flash-free",
+      mcpUrl: "http://127.0.0.1:43123/mcp",
+      mcpBearerTokenEnvVar: "T3_MCP_BEARER_TOKEN",
+    });
+
+    expect(args.at(args.indexOf("--mcp-url") + 1)).toBe("http://127.0.0.1:43123/mcp");
+    expect(args.at(args.indexOf("--mcp-bearer-token-env-var") + 1)).toBe(
+      "T3_MCP_BEARER_TOKEN",
+    );
+    expect(args.join(" ")).not.toContain("Bearer ");
+  });
+
   it("sends only the new follow-up while resuming the exact existing session", () => {
     const args = makeSparkyProcessArgs({
       cwd: "C:\\workspace",

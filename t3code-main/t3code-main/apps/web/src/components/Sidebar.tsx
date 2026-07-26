@@ -74,7 +74,7 @@ import {
 import { isDesktopLocalConnectionTarget } from "../connection/desktopLocal";
 import { useDesktopLocalBootstraps } from "../connection/useDesktopLocalBootstraps";
 import { isElectron } from "../env";
-import { APP_STAGE_LABEL } from "../branding";
+import { APP_STAGE_LABEL, SPARKY_LOGO_URL } from "../branding";
 import { useOpenPrLink } from "../lib/openPullRequestLink";
 import { isTerminalFocused } from "../lib/terminalFocus";
 import { cn, isMacPlatform } from "../lib/utils";
@@ -2824,7 +2824,7 @@ function SidebarBrand({ onBackdrop }: { onBackdrop: boolean }) {
       )}
       to="/"
     >
-      <img alt="" className="size-7 shrink-0 object-contain" src="/sparky-logo-small.svg" />
+      <img alt="" className="size-7 shrink-0 object-contain" src={SPARKY_LOGO_URL} />
       <SparkyWordmark />
     </Link>
   );

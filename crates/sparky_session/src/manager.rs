@@ -1,5 +1,5 @@
 use crate::types::{SessionEntry, SessionHeader, CURRENT_SESSION_VERSION};
-use sparky_ai::Message;
+use sparky_ai::{Message, Role};
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex as StdMutex, OnceLock, Weak};
@@ -64,11 +64,7 @@ async fn ensure_session_dirs_gitignored(cwd: &str) -> anyhow::Result<()> {
         Ok(content) => content,
         Err(_) if !gitignore_path.exists() => {
             // No .gitignore yet — create one with sparky entry.
-            fs::write(
-                &gitignore_path,
-                format!("{}\n", GITIGNORE_ENTRIES[0]),
-            )
-            .await?;
+            fs::write(&gitignore_path, format!("{}\n", GITIGNORE_ENTRIES[0])).await?;
             return Ok(());
         }
         Err(e) => return Err(e.into()),
@@ -288,7 +284,7 @@ impl SessionManager {
 
     pub fn build_context_messages(&self) -> Vec<Message> {
         if let Some(first_kept_entry_id) = self.first_kept_entry_id.as_deref() {
-            return self.build_compacted_context(first_kept_entry_id);
+            return Self::repair_tool_protocol(self.build_compacted_context(first_kept_entry_id));
         }
 
         let mut messages = Vec::new();
@@ -325,7 +321,69 @@ impl SessionManager {
             }
         }
 
-        messages
+        Self::repair_tool_protocol(messages)
+    }
+
+    /// Provider APIs require every assistant tool call to be followed by one
+    /// matching tool result before another user/assistant message. A killed
+    /// Sparky process can leave the durable transcript between those writes.
+    /// Repair that wire-level invariant when rebuilding context so interrupted
+    /// sessions remain resumable without rewriting their audit log.
+    fn repair_tool_protocol(messages: Vec<Message>) -> Vec<Message> {
+        const INTERRUPTED_TOOL_RESULT: &str =
+            "Tool execution was interrupted before a result was recorded. Do not assume the tool completed; retry it if it is still needed.";
+
+        fn flush_missing(output: &mut Vec<Message>, pending: &mut Vec<String>) {
+            for tool_call_id in pending.drain(..) {
+                output.push(Message::tool_result(
+                    tool_call_id,
+                    INTERRUPTED_TOOL_RESULT,
+                    true,
+                ));
+            }
+        }
+
+        let mut repaired = Vec::with_capacity(messages.len());
+        let mut pending_tool_calls = Vec::<String>::new();
+
+        for message in messages {
+            match &message.role {
+                Role::Tool => {
+                    let Some(result) = message.tool_result.as_ref() else {
+                        // A tool-role message without a structured result is not
+                        // valid provider history and cannot satisfy any call.
+                        continue;
+                    };
+                    if let Some(index) = pending_tool_calls
+                        .iter()
+                        .position(|id| id == &result.tool_call_id)
+                    {
+                        pending_tool_calls.remove(index);
+                        repaired.push(message);
+                    }
+                    // Drop orphan/duplicate tool results: upstream providers
+                    // reject them just as they reject missing results.
+                }
+                Role::Assistant => {
+                    flush_missing(&mut repaired, &mut pending_tool_calls);
+                    pending_tool_calls = message
+                        .tool_calls
+                        .as_deref()
+                        .unwrap_or_default()
+                        .iter()
+                        .map(|call| call.id.clone())
+                        .collect();
+                    repaired.push(message);
+                }
+                _ => {
+                    flush_missing(&mut repaired, &mut pending_tool_calls);
+                    repaired.push(message);
+                }
+            }
+        }
+
+        flush_missing(&mut repaired, &mut pending_tool_calls);
+        repaired
     }
 
     fn build_compacted_context(&self, first_kept_entry_id: &str) -> Vec<Message> {

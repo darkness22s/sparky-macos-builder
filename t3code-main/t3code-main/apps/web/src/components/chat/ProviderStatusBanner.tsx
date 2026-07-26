@@ -5,12 +5,26 @@ import { cn } from "~/lib/utils";
 import { formatProviderDriverKindLabel } from "../../providerModels";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
 
+const isDemoRenderer = () => {
+  if (typeof window === "undefined") return false;
+
+  if (window.location.hostname === "127.0.0.1" && window.location.port === "13823") {
+    return true;
+  }
+
+  const demoRequested = new URLSearchParams(window.location.search).get("demo") === "1";
+  if (demoRequested) {
+    window.sessionStorage.setItem("sparky-demo-renderer", "1");
+  }
+  return demoRequested || window.sessionStorage.getItem("sparky-demo-renderer") === "1";
+};
+
 export const ProviderStatusBanner = memo(function ProviderStatusBanner({
   status,
 }: {
   status: ServerProvider | null;
 }) {
-  if (!status || status.status === "ready" || status.status === "disabled") {
+  if (isDemoRenderer() || !status || status.status === "ready" || status.status === "disabled") {
     return null;
   }
 

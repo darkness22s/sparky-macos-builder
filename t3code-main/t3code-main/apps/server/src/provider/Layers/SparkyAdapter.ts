@@ -27,9 +27,14 @@ import {
   ProviderAdapterValidationError,
   type ProviderAdapterError,
 } from "../Errors.ts";
+import * as McpProviderSession from "../../mcp/McpProviderSession.ts";
 import type { ProviderAdapterShape, ProviderThreadSnapshot } from "../Services/ProviderAdapter.ts";
 
 const PROVIDER = ProviderDriverKind.make("sparky");
+const T3_MCP_BEARER_TOKEN_ENV_VAR = "T3_MCP_BEARER_TOKEN";
+const SPARKY_BROWSER_INSTRUCTIONS = `You are running inside Sparky Desktop. The t3-code MCP tools named preview_* control the collaborative browser shared with the user.
+For browser work, first call preview_status. If no automation-capable preview is attached, call preview_open. Then use preview_navigate, preview_snapshot, and the focused interaction tools. Prefer snapshot-provided locators over coordinates.
+Do not open the user's external browser or start a replacement browser automation stack when the preview_* tools are available.`;
 
 export interface SparkyAdapterOptions {
   readonly instanceId: ProviderInstanceId;
@@ -249,7 +254,7 @@ function parseModelSelection(model: string | undefined): {
   readonly model: string;
   readonly baseUrl?: string | undefined;
 } {
-  const selected = model?.trim() || "openai/gpt-4o";
+  const selected = model?.trim() || "GPT-5.6 Sol";
   const slash = selected.indexOf("/");
   if (slash <= 0 || slash === selected.length - 1) {
     return { provider: "openai", model: selected };
@@ -371,6 +376,8 @@ export function makeSparkyProcessArgs(input: {
   readonly model: string;
   readonly sessionId?: string | undefined;
   readonly customInstructions?: string | undefined;
+  readonly mcpUrl?: string | undefined;
+  readonly mcpBearerTokenEnvVar?: string | undefined;
 }): string[] {
   const selection = parseModelSelection(input.model);
   const args = [
@@ -393,6 +400,10 @@ export function makeSparkyProcessArgs(input: {
   if (input.customInstructions?.trim()) {
     args.push("--append-system-prompt", input.customInstructions.trim());
   }
+  if (input.mcpUrl?.trim() && input.mcpBearerTokenEnvVar?.trim()) {
+    args.push("--mcp-url", input.mcpUrl.trim());
+    args.push("--mcp-bearer-token-env-var", input.mcpBearerTokenEnvVar.trim());
+  }
   return args;
 }
 
@@ -407,6 +418,8 @@ function runSparky(input: {
   readonly callbacks?: SparkyStreamCallbacks | undefined;
   readonly sessionId?: string | undefined;
   readonly customInstructions?: string | undefined;
+  readonly mcpUrl?: string | undefined;
+  readonly mcpBearerTokenEnvVar?: string | undefined;
 }) {
   return Effect.tryPromise({
     try: () =>
@@ -533,16 +546,37 @@ export const makeSparkyAdapter = (options: SparkyAdapterOptions) =>
         const customInstructions = options.getCustomInstructions
           ? yield* options.getCustomInstructions()
           : "";
+        const mcpSession = McpProviderSession.readMcpProviderSession(threadId);
+        const effectiveInstructions = [
+          customInstructions.trim(),
+          ...(mcpSession ? [SPARKY_BROWSER_INSTRUCTIONS] : []),
+        ]
+          .filter((instructions) => instructions.length > 0)
+          .join("\n\n");
         const result = yield* runSparky({
           binaryPath: options.binaryPath,
           cwd,
           prompt,
           model,
-          environment: options.environment,
+          environment: mcpSession
+            ? {
+                ...options.environment,
+                [T3_MCP_BEARER_TOKEN_ENV_VAR]: mcpSession.authorizationHeader.replace(
+                  /^Bearer\s+/u,
+                  "",
+                ),
+              }
+            : options.environment,
           activeChildren,
           childKey,
           sessionId: sessionIdFromResumeCursor(cwd, String(threadId), state.session.resumeCursor),
-          customInstructions,
+          customInstructions: effectiveInstructions,
+          ...(mcpSession
+            ? {
+                mcpUrl: mcpSession.endpoint,
+                mcpBearerTokenEnvVar: T3_MCP_BEARER_TOKEN_ENV_VAR,
+              }
+            : {}),
           callbacks: {
             onDelta: assistantSegments.pushDelta,
             onToolStarted: (event) => {
@@ -718,7 +752,7 @@ export const makeSparkyAdapter = (options: SparkyAdapterOptions) =>
               issue: "Sparky requires a text prompt.",
             });
           }
-          const model = input.modelSelection?.model ?? state.session.model ?? "openai/gpt-4o";
+          const model = input.modelSelection?.model ?? state.session.model ?? "GPT-5.6 Sol";
           state.nextTurn += 1;
           const turnId = TurnId.make(`sparky-${state.nextTurn}-${randomUUID()}`);
           state.session = {

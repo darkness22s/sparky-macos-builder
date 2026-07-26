@@ -6,7 +6,7 @@ use sparky_ai::{
 use sparky_config::DEFAULT_MAX_TURNS;
 use sparky_extensions::{EventBus, JsExtensionRunner, SparkyEvent};
 use sparky_session::SessionManager;
-use sparky_tools::ToolRegistry;
+use sparky_tools::{register_http_mcp_tools, ToolRegistry};
 use std::env;
 use std::io::{self, Write};
 use std::path::Path;
@@ -62,6 +62,20 @@ struct Cli {
         help = "Instructions appended to Sparky's built-in system prompt"
     )]
     append_system_prompt: Option<String>,
+
+    #[arg(
+        long,
+        requires = "mcp_bearer_token_env_var",
+        help = "HTTP MCP endpoint to expose as agent tools"
+    )]
+    mcp_url: Option<String>,
+
+    #[arg(
+        long,
+        requires = "mcp_url",
+        help = "Environment variable containing the bearer token for --mcp-url"
+    )]
+    mcp_bearer_token_env_var: Option<String>,
 }
 
 fn write_json_line(value: serde_json::Value) {
@@ -243,6 +257,17 @@ async fn main() -> anyhow::Result<()> {
     };
 
     let mut tool_registry = ToolRegistry::new();
+    if let Some(mcp_url) = cli.mcp_url.as_deref() {
+        let token_variable = cli
+            .mcp_bearer_token_env_var
+            .as_deref()
+            .expect("clap validates --mcp-url requirements");
+        let token = required_api_key(token_variable)?;
+        let tool_count =
+            register_http_mcp_tools(&mut tool_registry, mcp_url, &format!("Bearer {}", token))
+                .await?;
+        tracing::info!(mcp_url, tool_count, "Loaded HTTP MCP tools");
+    }
     let extension_runner = if let Some(extension_path) = cli.extension.as_deref() {
         let runner = JsExtensionRunner::new();
         runner

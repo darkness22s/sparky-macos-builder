@@ -1,4 +1,4 @@
-use sparky_ai::Message;
+use sparky_ai::{Message, Role, ToolCall};
 use sparky_session::{SessionEntry, SessionManager};
 use tempfile::tempdir;
 
@@ -204,4 +204,69 @@ async fn custom_messages_are_restored_as_user_context() {
     let context = reloaded.build_context_messages();
     assert_eq!(context.len(), 1);
     assert_eq!(context[0].text(), "remember this constraint");
+}
+
+#[tokio::test]
+async fn interrupted_tool_calls_are_repaired_before_the_next_message() {
+    let dir = tempdir().unwrap();
+    let cwd = dir.path().to_str().unwrap();
+    let mut session = SessionManager::create_new(cwd, None).await.unwrap();
+    session
+        .append_message(Message::user("Start the preview server"))
+        .await
+        .unwrap();
+    session
+        .append_message(Message::assistant(
+            "",
+            Some(vec![ToolCall {
+                id: "call-preview".to_string(),
+                name: "bash".to_string(),
+                arguments: serde_json::json!({ "command": "python -m http.server 8080" }),
+            }]),
+        ))
+        .await
+        .unwrap();
+    session
+        .append_message(Message::user("Test it in the browser"))
+        .await
+        .unwrap();
+
+    let context = session.build_context_messages();
+    assert_eq!(context.len(), 4);
+    assert_eq!(context[2].role, Role::Tool);
+    let repaired = context[2].tool_result.as_ref().unwrap();
+    assert_eq!(repaired.tool_call_id, "call-preview");
+    assert!(repaired.is_error);
+    assert!(repaired.output.contains("interrupted"));
+    assert_eq!(context[3].text(), "Test it in the browser");
+}
+
+#[tokio::test]
+async fn complete_tool_calls_are_not_modified_and_orphan_results_are_removed() {
+    let dir = tempdir().unwrap();
+    let cwd = dir.path().to_str().unwrap();
+    let mut session = SessionManager::create_new(cwd, None).await.unwrap();
+    session
+        .append_message(Message::assistant(
+            "",
+            Some(vec![ToolCall {
+                id: "call-status".to_string(),
+                name: "preview_status".to_string(),
+                arguments: serde_json::json!({}),
+            }]),
+        ))
+        .await
+        .unwrap();
+    session
+        .append_message(Message::tool_result("call-status", "ready", false))
+        .await
+        .unwrap();
+    session
+        .append_message(Message::tool_result("orphan", "invalid", false))
+        .await
+        .unwrap();
+
+    let context = session.build_context_messages();
+    assert_eq!(context.len(), 2);
+    assert_eq!(context[1].tool_result.as_ref().unwrap().output, "ready");
 }

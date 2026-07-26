@@ -5,7 +5,40 @@ import {
   deriveMessagesTimelineRows,
   normalizeCompactToolLabel,
   resolveAssistantMessageCopyState,
+  resolvePreviewToolPresentation,
 } from "./MessagesTimeline.logic";
+
+describe("resolvePreviewToolPresentation", () => {
+  it("uses readable labels and action-specific icons for browser tools", () => {
+    expect(resolvePreviewToolPresentation("preview_status")).toEqual({
+      label: "Check browser",
+      iconName: "globe",
+    });
+    expect(resolvePreviewToolPresentation("preview_snapshot")).toEqual({
+      label: "Inspect page",
+      iconName: "eye",
+    });
+    expect(resolvePreviewToolPresentation("preview_click")).toEqual({
+      label: "Click page",
+      iconName: "mouse-pointer-click",
+    });
+  });
+
+  it("recognizes namespaced browser tool titles", () => {
+    expect(resolvePreviewToolPresentation("t3-code \u00b7 preview_navigate")).toEqual({
+      label: "Navigate browser",
+      iconName: "globe",
+    });
+  });
+
+  it("humanizes future preview tools without changing unrelated tools", () => {
+    expect(resolvePreviewToolPresentation("preview_capture_region")).toEqual({
+      label: "Browser capture region",
+      iconName: "globe",
+    });
+    expect(resolvePreviewToolPresentation("read_file")).toBeNull();
+  });
+});
 
 describe("computeMessageDurationStart", () => {
   it("returns message createdAt when there is no preceding user message", () => {

@@ -1,353 +1,181 @@
-<!DOCTYPE html>
+<!doctype html>
 <html lang="en">
-<head>
-  <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Sparky - An AI coder for your desktop</title>
-  <link rel="stylesheet" href="styles.css?v=4">
-</head>
-<body>
-  <nav class="nav">
-    <div class="nav-inner">
-      <a href="index.html" class="nav-logo"><img src="logo.svg" alt="Sparky"> Sparky</a>
-      <div class="nav-links">
-        <a href="index.html" class="active">Product</a>
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="theme-color" content="#f6f8ff" />
+    <meta
+      name="description"
+      content="Sparky is a beautifully focused desktop coding agent that can read, edit, run, and review real work across your projects."
+    />
+    <title>Sparky â€” Your code, in motion</title>
+    <link rel="icon" href="logo.svg" type="image/svg+xml" />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Inter:wght@400;450;500;550;600;650&family=Roboto+Mono:wght@400;500&family=Material+Symbols+Rounded:opsz,wght,FILL,GRAD@20..48,300,0,0"
+      rel="stylesheet"
+    />
+    <link rel="stylesheet" href="styles.css?v=12" />
+    <script src="script.js?v=11" type="module"></script>
+  </head>
+  <body>
+    <canvas id="trail-canvas" aria-hidden="true"></canvas>
+    <div class="scroll-progress" aria-hidden="true"><span></span></div>
+
+    <header class="site-header" id="site-header">
+      <a class="wordmark" href="#top" aria-label="Sparky home">
+        <img src="logo.svg" alt="" />
+        <span>Sparky</span>
+      </a>
+
+      <nav class="primary-nav" aria-label="Primary navigation">
+        <a href="#product">Product</a>
+        <a href="#workflows">Workflows</a>
         <a href="docs/overview.html">Docs</a>
         <a href="changelog.html">Changelog</a>
-      </div>
-      <div class="nav-right">
-        <a href="download.html" class="nav-download">Download<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M3 8h10M9 4l4 4-4 4"/></svg></a>
-      </div>
-    </div>
-  </nav>
+      </nav>
 
-  <!-- ======== HERO ======== -->
-  <section class="hero">
-    <div class="container">
-      <div class="hero-tag">Sparky · Desktop AI coding assistant</div>
-      <h1>Point it at a project<br>and tell it what to do.<br><em>In plain English.</em></h1>
-      <p class="hero-summary">Sparky is a desktop app that reads your code, makes changes, runs commands, and searches your project - using the AI model you already have. Anthropic, OpenAI, Google, OpenCode Zen: bring your own account, and start working.</p>
-      <div class="hero-actions">
-        <a id="hero-dl-btn" class="btn-primary" href="https://sparky.llc/get">Download for <span id="hero-os-name">Windows</span><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M3 8h10M9 4l4 4-4 4"/></svg></a>
-        <a href="download.html" class="btn-secondary">Other platforms<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M4 12L12 4M12 4H6M12 4v6"/></svg></a>
-      </div>
-    </div>
-  </section>
-
-  <!-- ======== WHAT IT DOES ======== -->
-  <section class="section" style="background:var(--bg-subtle);">
-    <div class="container">
-      <div class="label">What it does</div>
-      <h2>All the tools you need<br><em>for everyday coding.</em></h2>
-
-      <div class="feature-grid">
-        <a href="docs/read-edit.html" class="feature-item" style="text-decoration:none;">
-          <h3><span>&gt;</span> Read and edit files</h3>
-          <p>Open any text file, make changes, and see a before-and-after diff before saving. Works with code, config files, markdown - anything text-based.</p>
-        </a>
-        <a href="docs/terminal.html" class="feature-item" style="text-decoration:none;">
-          <h3><span>&gt;</span> Run terminal commands</h3>
-          <p>Build, test, install, lint. Sparky runs any command in your project's terminal and shows you the full output. You set the timeout, it handles the rest.</p>
-        </a>
-        <a href="docs/search.html" class="feature-item" style="text-decoration:none;">
-          <h3><span>&gt;</span> Search across your project</h3>
-          <p>Find functions, variables, or any text pattern across your entire codebase. Search by pattern or by filename - whatever gets you there fastest.</p>
-        </a>
-        <a href="docs/git.html" class="feature-item" style="text-decoration:none;">
-          <h3><span>&gt;</span> Git operations</h3>
-          <p>Stage changes, commit, push, pull, switch branches. Works with GitHub, GitLab, or your own Git server - whatever you already use.</p>
-        </a>
-        <a href="docs/preview.html" class="feature-item" style="text-decoration:none;">
-          <h3><span>&gt;</span> Preview websites</h3>
-          <p>Open your HTML and CSS projects in a browser from inside Sparky. See what you're building without setting up a separate dev server for simple projects.</p>
-        </a>
-        <a href="docs/web-search.html" class="feature-item" style="text-decoration:none;">
-          <h3><span>&gt;</span> Web search</h3>
-          <p>Look up documentation, find solutions, fetch references using DuckDuckGo. Results show their source so you can check them yourself.</p>
-        </a>
-      </div>
-    </div>
-  </section>
-
-  <!-- ======== HOW IT WORKS ======== -->
-  <section class="section">
-    <div class="container">
-      <div class="label">How it works</div>
-      <h2>Three steps,<br><em>no setup ceremony.</em></h2>
-
-      <div class="steps">
-        <div class="step">
-          <div class="step-num">01</div>
-          <div>
-            <h3>Point Sparky at your project</h3>
-            <p>Open Sparky and tell it where your code lives. It reads the structure, figures out the language and framework, and shows you a summary. If you've left project instructions in an AGENTS.md file, it picks those up too.</p>
-          </div>
-        </div>
-        <div class="step">
-          <div class="step-num">02</div>
-          <div>
-            <h3>Say what you need</h3>
-            <p>Just talk to it: "Add validation to the signup form," "Find what's slowing down this page," "Explain how the auth flow works." Sparky already knows your project, so you don't have to paste code around.</p>
-          </div>
-        </div>
-        <div class="step">
-          <div class="step-num">03</div>
-          <div>
-            <h3>Check the result and keep going</h3>
-            <p>Sparky reads the relevant files, figures out the changes, and applies them. You see what changed. If something's not right, just say so - it remembers the full conversation and can adjust without starting over.</p>
-          </div>
-        </div>
-      </div>
-    </div>
-  </section>
-
-  <!-- ======== TWO MODES ======== -->
-  <section class="section" style="background:var(--bg-subtle);">
-    <div class="container">
-      <div class="label">Two ways to work</div>
-      <h2>Full speed, or<br><em>one step at a time.</em></h2>
-      <p class="lede">You can switch between modes at any time. No restart needed.</p>
-
-      <div class="modes">
-        <div class="mode">
-          <span class="mode-label">Full Access</span>
-          <h3>Sparky makes changes and runs commands directly</h3>
-          <p>Good for everyday tasks: cleaning up code, fixing simple bugs, installing packages, running tests. Everything is still logged so you can review it later.</p>
-        </div>
-        <div class="mode">
-          <span class="mode-label quiet">Supervised</span>
-          <h3>Sparky pauses before anything that modifies your work</h3>
-          <p>You see exactly what it wants to change, approve or skip each one, and check the result before it moves on. Good for sensitive work or when you're trying something new.</p>
-        </div>
-      </div>
-    </div>
-  </section>
-
-  <!-- ======== REAL EXAMPLES ======== -->
-  <section class="section">
-    <div class="container">
-      <div class="label">Real things you can ask</div>
-      <h2>Not demos -<br><em>actual daily work.</em></h2>
-
-      <div class="examples">
-        <div class="example">
-          <q>This API crashes when the name field is empty. Find the handler and add a check before saving.</q>
-          <span>Sparky finds the handler, reads it, spots the missing validation, and adds a guard clause.</span>
-        </div>
-        <div class="example">
-          <q>We're renaming UserService to AccountService. Find every file that references it and update them.</q>
-          <span>Searches the whole project, finds every file, reads each one, and makes the edits. Shows a summary of what changed.</span>
-        </div>
-        <div class="example">
-          <q>Run the tests and fix whatever fails.</q>
-          <span>Runs the test command, reads the failure output, fixes the code, and re-runs to confirm the fix works.</span>
-        </div>
-        <div class="example">
-          <q>Review the changes in my current branch. Look for security issues and error handling gaps.</q>
-          <span>Checks git for what changed, reads the modified files, and gives a line-by-line review with specific suggestions.</span>
-        </div>
-        <div class="example">
-          <q>What does this project do? Give me a tour of the main folders and how it all fits together.</q>
-          <span>Reads the structure, explores key files, and explains the architecture, features, and data flow in plain language.</span>
-        </div>
-        <div class="example">
-          <q>Set up a new React project with TypeScript and Tailwind.</q>
-          <span>Creates the folder structure, writes config files, installs dependencies, and scaffolds the entry files.</span>
-        </div>
-      </div>
-    </div>
-  </section>
-
-  <!-- ======== COMPATIBILITY ======== -->
-  <section class="section" style="background:var(--bg-subtle);">
-    <div class="container">
-      <div class="label">What works with Sparky</div>
-      <h2>Works with<br><em>what you already have.</em></h2>
-
-      <div class="compat-grid">
-        <div class="compat-cat">
-          <h3>AI models</h3>
-          <ul class="compat-list">
-            <li><a href="https://console.anthropic.com/" target="_blank" rel="noopener">Anthropic (Claude)</a></li>
-            <li><a href="https://platform.openai.com/api-keys" target="_blank" rel="noopener">OpenAI (GPT)</a></li>
-            <li><a href="https://aistudio.google.com/app/apikey" target="_blank" rel="noopener">Google (Gemini)</a></li>
-            <li><a href="https://opencode.ai/" target="_blank" rel="noopener">OpenCode Zen</a></li>
-          </ul>
-        </div>
-        <div class="compat-cat">
-          <h3>Your computer</h3>
-          <ul class="compat-list">
-            <li>Windows 10 or 11</li>
-            <li>macOS 13+ (Intel and Apple Silicon)</li>
-            <li>Linux</li>
-
-          </ul>
-        </div>
-        <div class="compat-cat">
-          <h3>Everything else</h3>
-          <ul class="compat-list">
-            <li>Any language: Python, JavaScript, Go, Rust, and more</li>
-            <li>Any framework: React, Vue, Django, Rails, etc.</li>
-            <li>Any Git server: GitHub, GitLab, self-hosted</li>
-            <li>Your own AI accounts - nothing goes through a middleman</li>
-          </ul>
-        </div>
-      </div>
-    </div>
-  </section>
-
-  <!-- ======== PRIVACY ======== -->
-  <section class="section">
-    <div class="container">
-      <div class="label">Privacy</div>
-      <h2>Your code stays<br><em>on your machine.</em></h2>
-      <p class="privacy-lede">Sparky was built for people who don't want another company between them and their work. Your computer, your AI accounts, your code.</p>
-
-      <div class="privacy-block">
-        <div class="privacy-items">
-          <div class="privacy-item">
-            <p><strong>Runs locally.</strong> Sparky is a desktop app. It reads and writes files, runs commands, and connects to the AI you picked. No cloud server, no separate account.</p>
-          </div>
-          <div class="privacy-item">
-            <p><strong>Your own AI accounts.</strong> Your API keys stay stored on your computer. You use your own plan - nothing gets added on top.</p>
-          </div>
-          <div class="privacy-item">
-            <p><strong>No lock-in.</strong> Use any Git server, any framework, any AI. Nothing locks you into one ecosystem.</p>
-          </div>
-        </div>
-      </div>
-    </div>
-  </section>
-
-  <!-- ======== FAQ ======== -->
-  <section class="section" style="background:var(--bg-subtle);">
-    <div class="container">
-      <div class="label">FAQ</div>
-      <h2>Common questions,<br><em>straight answers.</em></h2>
-
-      <div class="faq-list">
-        <details class="faq-item">
-          <summary>How is this different from Cursor or Copilot?</summary>
-          <div>
-            <p>Sparky is a desktop app, not a plugin. You keep whatever editor you use now - Sparky works alongside it. It has full access to your files and terminal, so it can actually run code, install packages, and check results. You also bring your own AI account, so there's no vendor lock-in.</p>
-          </div>
-        </details>
-        <details class="faq-item">
-          <summary>Does my code leave my machine?</summary>
-          <div>
-            <p>Your code is sent to the AI you chose when you ask for help — that's how the AI sees it and works with it. Sparky itself doesn't run servers or store your data. Nothing leaves your machine unless you send it to the AI provider.</p>
-          </div>
-        </details>
-        <details class="faq-item">
-          <summary>Can I use it without internet?</summary>
-          <div>
-            <p>Yes. Sparky runs locally on your machine — no cloud server, no separate account required. You just need an internet connection to reach your chosen AI provider.</p>
-          </div>
-        </details>
-        <details class="faq-item">
-          <summary>What if Sparky makes a wrong change?</summary>
-          <div>
-            <p>Sparky shows you what changed and you can undo it with one command — it works with Git and everything is logged. For important work, you can review changes before they're committed.</p>
-          </div>
-        </details>
-        <details class="faq-item">
-          <summary>Is there a cloud version?</summary>
-          <div>
-            <p>No. Sparky is a desktop app. There's no cloud backend, no account system, no servers on our end. This is intentional - coding tools that handle your source code should minimize third parties, not add more.</p>
-          </div>
-        </details>
-        <details class="faq-item">
-          <summary>How do I get started?</summary>
-          <div>
-            <p>Download the app, add your AI accounts in Settings, point it at a project, and tell it what to do. No signup, no onboarding wizards. The <a href="docs/overview.html" style="color:var(--accent);text-decoration:underline;">Docs</a> page has specifics for each AI provider.</p>
-          </div>
-        </details>
-      </div>
-    </div>
-  </section>
-
-  <!-- ======== CTA ======== -->
-  <section class="cta-section">
-    <div class="container">
-      <h2>Works on your machine.<br><em>With your AI.</em></h2>
-      <a id="cta-dl-btn" class="btn-primary">
-        Download Sparky<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M3 8h10M9 4l4 4-4 4"/></svg>
+      <a class="pill pill-dark nav-cta" href="https://sparky.llc/get">
+        Download Sparky
+        <span class="material-symbols-rounded" aria-hidden="true">north_east</span>
       </a>
-    </div>
-  </section>
+      <button class="menu-button" type="button" aria-label="Open menu" aria-expanded="false">
+        <span class="material-symbols-rounded" aria-hidden="true">menu</span>
+      </button>
+    </header>
 
-<script>
-(function(){'use strict';
-  var os='win', ua=navigator.userAgent;
-  if (/Mac|Darwin/.test(ua)) os='mac';
-  else if (/Win/.test(ua)) os='win';
-  else if (/Linux/.test(ua)&&!/Android/.test(ua)) os='linux';
-
-  var names={win:'Windows',mac:'macOS',linux:'Linux'};
-  var params={win:'',mac:'?platform=mac',linux:''};
-  var urls={win:'https://sparky.llc/get',mac:'https://sparky.llc/get?platform=mac',linux:'#'};
-
-  var heroBtn=document.getElementById('hero-dl-btn');
-  var heroName=document.getElementById('hero-os-name');
-  if(heroBtn&&heroName){
-    heroName.textContent=names[os]||'Windows';
-    heroBtn.href=urls[os]||urls.win;
-  }
-
-  var navDl=document.querySelector('.nav-download');
-  if(navDl){
-    var navUrl=urls[os]||urls.win;
-    navDl.href=navUrl;
-    navDl.setAttribute('data-direct','1');
-  }
-
-  var cards=document.querySelectorAll('.dl-card');
-  for(var i=0;i<cards.length;i++){
-    var card=cards[i];
-    var cardOs=card.getAttribute('data-os');
-    if(cardOs&&cardOs!==os){
-      card.style.display='none';
-    }
-  }
-
-  var notes=document.querySelectorAll('.dl-note');
-  for(var i=0;i<notes.length;i++){
-    var note=notes[i];
-    var noteOs=note.getAttribute('data-os');
-    if(noteOs&&noteOs!==os){
-      note.style.display='none';
-    }
-  }
-
-  var osBadge=document.getElementById('dl-os-badge');
-  if(osBadge) osBadge.textContent=names[os]||'Windows';
-
-  var osBtns=document.querySelectorAll('[data-os-hide]');
-  for(var i=0;i<osBtns.length;i++){
-    var btn=osBtns[i];
-    var btnOs=btn.getAttribute('data-os-hide');
-    if(btnOs&&btnOs!==os){
-      btn.style.display='none';
-    }
-  }
-
-  var ctaBtn=document.getElementById('cta-dl-btn');
-  if(ctaBtn) ctaBtn.href=urls[os]||urls.win;
-})();
-</script>
-
-  <footer class="footer">
-    <div class="container">
-      <div class="footer-inner">
-        <div class="footer-logo"><img src="logo.svg" alt="Sparky"><span>Sparky</span></div>
-        <span class="footer-tagline">local · private · your call</span>
-        <div class="footer-links">
-          <a href="docs/overview.html">Docs</a>
-          <a href="changelog.html">Changelog</a>
-          <a href="download.html">Download</a>
+    <main>
+      <section class="hero art-panel" id="top">
+        <div class="hero-orbit orbit-a" aria-hidden="true"></div>
+        <div class="hero-orbit orbit-b" aria-hidden="true"></div>
+        <div class="hero-copy reveal is-visible">
+          <p class="eyebrow">The desktop coding agent</p>
+          <img class="hero-mark" src="logo.svg" alt="Sparky" />
+          <h1>Sparky</h1>
+          <p class="hero-subtitle">Tell it what to build. Watch the work happen.</p>
+          <div class="hero-actions">
+            <a class="pill pill-dark" href="https://sparky.llc/get">
+              Download for Windows
+              <span class="material-symbols-rounded" aria-hidden="true">arrow_forward</span>
+            </a>
+            <a class="text-link" href="#product">See Sparky work</a>
+          </div>
         </div>
+
+        <div class="hero-proof reveal is-visible">
+          <span>One focused place for real engineering work</span>
+          <div class="proof-list" aria-label="Supported workflows">
+            <span>Plan</span><i></i><span>Edit</span><i></i><span>Run</span><i></i><span>Review</span>
+          </div>
+        </div>
+
+        <button class="scroll-cue" type="button" data-scroll-to="#product">
+          <span>Explore the live demo</span>
+          <span class="material-symbols-rounded" aria-hidden="true">south</span>
+        </button>
+      </section>
+
+      <section class="product-intro" id="product">
+        <div class="section-heading reveal">
+          <p class="eyebrow">Real Sparky UI. Live in the page.</p>
+          <h2>Your entire coding loop,<br />rendered and ready to touch.</h2>
+          <p>
+            This is not a screenshot. Pick a thread, edit the prompt, run the agent,
+            open the terminal, and inspect the exact files Sparky changed.
+          </p>
+        </div>
+
+        <div class="demo-stage renderer-only reveal" id="interactive-demo">
+          <iframe
+            class="live-app-frame"
+            id="live-app-frame"
+            title="Live Sparky desktop application"
+            src="http://127.0.0.1:13823/d917096a-3da4-4a35-a544-e686c681283a/bc88ae3b-3edf-4701-89ef-53e82e946431?demo=1&v=3"
+            allow="clipboard-read; clipboard-write"
+          ></iframe>
+        </div>
+      </section>
+
+      <section class="editorial-section" id="workflows">
+        <div class="editorial-copy reveal">
+          <p class="eyebrow">Built for the whole job</p>
+          <h2>From idea to verified change, without losing the thread.</h2>
+          <p>
+            Sparky explores the project, works through the code, runs your tools,
+            and keeps every decision reviewable. It feels calm even when the work is not.
+          </p>
+        </div>
+        <div class="feature-stack reveal">
+          <article>
+            <span>01</span>
+            <div><h3>Understands the project</h3><p>Files, instructions, branches, and recent work stay connected to every thread.</p></div>
+          </article>
+          <article>
+            <span>02</span>
+            <div><h3>Works in visible steps</h3><p>See what Sparky reads, edits, and runs while the task moves forward.</p></div>
+          </article>
+          <article>
+            <span>03</span>
+            <div><h3>Hands you the evidence</h3><p>Review diffs, terminal output, and the final explanation before you ship.</p></div>
+          </article>
+        </div>
+      </section>
+
+      <section class="surface-section" id="surfaces">
+        <div class="surface-heading reveal">
+          <p class="eyebrow">One agent. Every coding surface.</p>
+          <h2>Sparky stays with the work.</h2>
+          <p>Desktop control, focused review, and an MCP browser when you need to see the result.</p>
+        </div>
+        <div class="surface-grid">
+          <article class="surface-card reveal">
+            <div class="surface-art desktop-card-art">
+              <img class="surface-ui-image" src="assets/sparky-desktop-ui.png" alt="The real Sparky desktop application showing release health test results" loading="lazy" />
+            </div>
+            <h3>Sparky Desktop</h3>
+            <p>Run multiple project threads, compare changes, and keep your local environment close.</p>
+          </article>
+          <article class="surface-card reveal">
+            <div class="surface-art review-card-art">
+              <img class="surface-ui-image" src="assets/sparky-diff-ui.png" alt="A static mock of Sparky's real Diff panel reviewing two changed files" loading="lazy" />
+            </div>
+            <h3>Change Review</h3>
+            <p>Every file and line stays inspectable before the work moves into your branch.</p>
+          </article>
+          <article class="surface-card reveal">
+            <div class="surface-art browser-card-art">
+              <img class="surface-ui-image" src="assets/sparky-browser-ui.png" alt="A static MCP browser view with a visible cursor over the Sparky product page" loading="lazy" />
+            </div>
+            <h3>Sparky Browser</h3>
+            <p>Open the real product, inspect the page, and point Sparky at exactly what you want changed.</p>
+          </article>
+        </div>
+      </section>
+
+      <section class="closing art-panel">
+        <div class="closing-copy reveal">
+          <img src="logo.svg" alt="" />
+          <p class="eyebrow">Your code is ready</p>
+          <h2>Give Sparky something real to do.</h2>
+          <p>Runs locally. Works with your AI. Keeps you in control.</p>
+          <a class="pill pill-dark" href="https://sparky.llc/get">
+            Download Sparky
+            <span class="material-symbols-rounded" aria-hidden="true">arrow_forward</span>
+          </a>
+        </div>
+      </section>
+    </main>
+
+    <footer class="site-footer">
+      <div class="footer-brand"><img src="logo.svg" alt="" /><strong>Sparky</strong></div>
+      <p>Local. Fast. Yours.</p>
+      <div>
+        <a href="docs/overview.html">Docs</a>
+        <a href="changelog.html">Changelog</a>
+        <a href="download.html">Download</a>
       </div>
-    </div>
-  </footer>
-</body>
+      <small>Â© 2026 Sparky</small>
+    </footer>
+  </body>
 </html>

@@ -72,6 +72,7 @@ import {
   computeStableMessagesTimelineRows,
   deriveMessagesTimelineRows,
   normalizeCompactToolLabel,
+  resolvePreviewToolPresentation,
   resolveAssistantMessageCopyState,
   resolveTimelineIsAtEnd,
   resolveTimelineMinimapHasPersistentGutter,
@@ -1804,6 +1805,7 @@ type WorkEntryIconName =
   | "globe"
   | "hammer"
   | "message-circle"
+  | "mouse-pointer-click"
   | "square-pen"
   | "terminal"
   | "wrench"
@@ -1826,6 +1828,8 @@ function WorkEntryIconSvg({ name, className }: { name: WorkEntryIconName; classN
       return <HammerIcon className={className} aria-hidden />;
     case "message-circle":
       return <MessageCircleIcon className={className} aria-hidden />;
+    case "mouse-pointer-click":
+      return <MousePointerClickIcon className={className} aria-hidden />;
     case "square-pen":
       return <SquarePenIcon className={className} aria-hidden />;
     case "terminal":
@@ -1921,6 +1925,9 @@ function buildToolCallExpandedBody(
 }
 
 function workEntryIconName(workEntry: TimelineWorkEntry): WorkEntryIconName {
+  const previewTool = resolvePreviewToolPresentation(workEntry.toolTitle ?? workEntry.label);
+  if (previewTool) return previewTool.iconName;
+
   if (
     workEntry.sourceActivityKind === "user-input.requested" ||
     workEntry.sourceActivityKind === "user-input.resolved"
@@ -1960,10 +1967,9 @@ function capitalizePhrase(value: string): string {
 }
 
 function toolWorkEntryHeading(workEntry: TimelineWorkEntry): string {
-  if (!workEntry.toolTitle) {
-    return capitalizePhrase(normalizeCompactToolLabel(workEntry.label));
-  }
-  return capitalizePhrase(normalizeCompactToolLabel(workEntry.toolTitle));
+  const rawLabel = workEntry.toolTitle ?? workEntry.label;
+  const previewTool = resolvePreviewToolPresentation(rawLabel);
+  return previewTool?.label ?? capitalizePhrase(normalizeCompactToolLabel(rawLabel));
 }
 
 const stopRowToggle = (e: { stopPropagation: () => void }) => e.stopPropagation();
