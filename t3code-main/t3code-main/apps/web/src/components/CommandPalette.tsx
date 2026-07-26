@@ -27,6 +27,7 @@ import {
   CornerLeftUpIcon,
   FolderIcon,
   FolderPlusIcon,
+  GitBranchIcon,
   LinkIcon,
   MessageSquareIcon,
   SettingsIcon,
