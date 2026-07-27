@@ -1070,44 +1070,94 @@ const runCommand = Effect.fn("runCommand")(function* (
   }
 });
 
+// Python PIL-based image resize utility for cross-platform builds.
+const PY_RESIZE_SCRIPT = `
+import sys
+from PIL import Image
+src, dst, sz = sys.argv[1], sys.argv[2], int(sys.argv[3])
+img = Image.open(src)
+img.resize((sz, sz), Image.LANCZOS).save(dst)
+`;
+
+function resizeWithPython(
+  sourcePath: string,
+  destPath: string,
+  size: number,
+  verbose: boolean,
+) {
+  return runCommand(
+    ChildProcess.make("python", [
+      "-c", PY_RESIZE_SCRIPT,
+      sourcePath,
+      destPath,
+      String(size),
+    ]),
+    { label: `python resize ${size}x${size}`, verbose },
+  );
+}
+
 function generateMacIconSet(
   sourcePng: string,
   targetIcns: string,
   tmpRoot: string,
   path: Path.Path,
   verbose: boolean,
+  prebuiltIcns: string,
 ) {
   return Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem;
     const iconsetDir = path.join(tmpRoot, "icon.iconset");
     yield* fs.makeDirectory(iconsetDir, { recursive: true });
 
+    // Use sips on macOS, Python PIL on other platforms.
+    const trySips = yield* Effect.sync(() => process.platform === "darwin");
+
     const iconSizes = [16, 32, 128, 256, 512] as const;
     for (const size of iconSizes) {
-      yield* runCommand(
-        ChildProcess.make(
-          {},
-        )`sips -z ${size} ${size} ${sourcePng} --out ${path.join(iconsetDir, `icon_${size}x${size}.png`)}`,
-        { label: `sips icon ${size}x${size}`, verbose },
-      );
+      const outPath = path.join(iconsetDir, `icon_${size}x${size}.png`);
+      if (trySips) {
+        yield* runCommand(
+          ChildProcess.make({})`sips -z ${size} ${size} ${sourcePng} --out ${outPath}`,
+          { label: `sips icon ${size}x${size}`, verbose },
+        );
+      } else {
+        yield* resizeWithPython(sourcePng, outPath, size, verbose);
+      }
 
       const retinaSize = size * 2;
-      yield* runCommand(
-        ChildProcess.make(
-          {},
-        )`sips -z ${retinaSize} ${retinaSize} ${sourcePng} --out ${path.join(iconsetDir, `icon_${size}x${size}@2x.png`)}`,
-        { label: `sips icon ${size}x${size}@2x`, verbose },
-      );
+      const retinaOutPath = path.join(iconsetDir, `icon_${size}x${size}@2x.png`);
+      if (trySips) {
+        yield* runCommand(
+          ChildProcess.make({})`sips -z ${retinaSize} ${retinaSize} ${sourcePng} --out ${retinaOutPath}`,
+          { label: `sips icon ${size}x${size}@2x`, verbose },
+        );
+      } else {
+        yield* resizeWithPython(sourcePng, retinaOutPath, retinaSize, verbose);
+      }
     }
 
-    yield* runCommand(ChildProcess.make({})`iconutil -c icns ${iconsetDir} -o ${targetIcns}`, {
-      label: "iconutil icns",
-      verbose,
-    });
+    if (trySips) {
+      yield* runCommand(ChildProcess.make({})`iconutil -c icns ${iconsetDir} -o ${targetIcns}`, {
+        label: "iconutil icns",
+        verbose,
+      });
+    } else if (yield* fs.exists(prebuiltIcns)) {
+      yield* fs.copyFile(prebuiltIcns, targetIcns);
+      yield* Effect.log(`[desktop-artifact] Using pre-built icns from ${prebuiltIcns}`);
+    } else {
+      yield* Effect.logWarning(
+        "[desktop-artifact] No pre-built .icns found; macOS icon set will be incomplete.",
+      );
+    }
   });
 }
 
-function stageMacIcons(stageResourcesDir: string, sourcePng: string, verbose: boolean) {
+function stageMacIcons(
+  stageResourcesDir: string,
+  sourcePng: string,
+  verbose: boolean,
+  repoRoot: string,
+) {
   return Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem;
     const path = yield* Path.Path;
@@ -1124,13 +1174,26 @@ function stageMacIcons(stageResourcesDir: string, sourcePng: string, verbose: bo
 
     const iconPngPath = path.join(stageResourcesDir, "icon.png");
     const iconIcnsPath = path.join(stageResourcesDir, "icon.icns");
+    const prebuiltIcns = path.join(repoRoot, "assets/prod/sparky-macos.icns");
 
-    yield* runCommand(ChildProcess.make({})`sips -z 512 512 ${sourcePng} --out ${iconPngPath}`, {
-      label: "sips mac icon",
+    // Use sips on macOS, Python PIL on other platforms.
+    if (process.platform === "darwin") {
+      yield* runCommand(ChildProcess.make({})`sips -z 512 512 ${sourcePng} --out ${iconPngPath}`, {
+        label: "sips mac icon",
+        verbose,
+      });
+    } else {
+      yield* resizeWithPython(sourcePng, iconPngPath, 512, verbose);
+    }
+
+    yield* generateMacIconSet(
+      sourcePng,
+      iconIcnsPath,
+      tmpRoot,
+      path,
       verbose,
-    });
-
-    yield* generateMacIconSet(sourcePng, iconIcnsPath, tmpRoot, path, verbose);
+      prebuiltIcns,
+    );
   });
 }
 
@@ -1455,9 +1518,10 @@ const assertPlatformBuildResources = Effect.fn("assertPlatformBuildResources")(f
   stageResourcesDir: string,
   iconAssets: DesktopBuildIconAssets,
   verbose: boolean,
+  repoRoot: string,
 ) {
   if (platform === "mac") {
-    yield* stageMacIcons(stageResourcesDir, iconAssets.macIconPng, verbose);
+    yield* stageMacIcons(stageResourcesDir, iconAssets.macIconPng, verbose, repoRoot);
     return;
   }
 
@@ -1678,6 +1742,7 @@ const buildDesktopArtifact = Effect.fn("buildDesktopArtifact")(function* (
       windowsIconIco: path.join(repoRoot, iconAssets.windowsIconIco),
     },
     options.verbose,
+    repoRoot,
   );
 
   // electron-builder is filtering out stageResourcesDir directory in the AppImage for production
