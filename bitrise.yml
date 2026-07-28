@@ -53,6 +53,8 @@ workflows:
 
                 test -s "$BITRISE_DEPLOY_DIR/macos/arm64/Sparky.dmg"
                 test -s "$BITRISE_DEPLOY_DIR/macos/x64/Sparky.dmg"
+                ditto -c -k --sequesterRsrc "$BITRISE_DEPLOY_DIR/macos" "$BITRISE_DEPLOY_DIR/Sparky.zip"
+                test -s "$BITRISE_DEPLOY_DIR/Sparky.zip"
       - deploy-to-bitrise-io@2: {}
 
 trigger_map:
