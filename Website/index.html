@@ -78,15 +78,27 @@
 
       <section class="product-intro" id="product">
         <div class="section-heading reveal">
-          <p class="eyebrow">The Sparky desktop. Built into this page.</p>
-          <h2>The desktop interface,<br />rendered for every device.</h2>
+          <p class="eyebrow">The real Sparky renderer. Live on the web.</p>
+          <h2>Try the desktop experience,<br />right here.</h2>
           <p>
-            A standalone rendering of Sparky's current sidebar, thread, review, and composer
-            components. No application runtime or local server required.
+            This is the same interactive demo hosted at <a href="/demo/">sparky.llc/demo</a>,
+            with public credentials, seeded chats, review panels, and a working composer.
           </p>
         </div>
 
-        <div class="reveal" id="sparky-desktop-preview"></div>
+        <div class="demo-embed reveal">
+          <div class="demo-embed-bar">
+            <span><i></i> Interactive Sparky demo <b>demo@sparky.llc</b></span>
+            <a href="/demo/">Open full demo <span class="material-symbols-rounded" aria-hidden="true">open_in_new</span></a>
+          </div>
+          <iframe
+            id="sparky-demo-frame"
+            src="/demo/?embed=1"
+            title="Interactive Sparky desktop demo"
+            loading="lazy"
+            sandbox="allow-scripts allow-forms allow-same-origin"
+          ></iframe>
+        </div>
       </section>
 
       <section class="editorial-section" id="workflows">

@@ -172,6 +172,42 @@ img { display: block; max-width: 100%; }
 .section-heading, .surface-heading { width: var(--content); margin: 0 auto; text-align: center; }
 .section-heading h2, .surface-heading h2, .editorial-copy h2, .closing h2 { margin: 0; font-size: clamp(42px, 5.2vw, 76px); line-height: 1.03; font-weight: 450; letter-spacing: -0.06em; }
 .section-heading > p:last-child, .surface-heading > p:last-child { max-width: 630px; margin: 28px auto 0; font-size: 18px; line-height: 1.65; color: var(--ink-soft); }
+.section-heading > p:last-child a { color: var(--blue-dark); text-underline-offset: 4px; }
+
+.demo-embed {
+  width: min(1500px, calc(100vw - 48px));
+  margin: 84px auto 0;
+  overflow: hidden;
+  border: 1px solid rgba(52, 58, 76, 0.17);
+  border-radius: 20px;
+  background: #fff;
+  box-shadow: 0 34px 90px rgba(30, 38, 66, 0.2), 0 4px 18px rgba(30, 38, 66, 0.08);
+}
+.demo-embed-bar {
+  min-height: 46px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 0 16px;
+  border-bottom: 1px solid rgba(52, 58, 76, 0.12);
+  background: #fafbfc;
+  color: #717782;
+  font: 11px var(--mono);
+}
+.demo-embed-bar > span, .demo-embed-bar a { display: flex; align-items: center; gap: 8px; }
+.demo-embed-bar i { width: 7px; height: 7px; border-radius: 50%; background: #38bdf8; box-shadow: 0 0 0 4px rgba(56, 189, 248, 0.12); }
+.demo-embed-bar b { color: #252830; font-weight: 500; }
+.demo-embed-bar a { color: #252830; text-decoration: none; font-family: Inter, system-ui, sans-serif; font-weight: 600; }
+.demo-embed-bar .material-symbols-rounded { font-size: 15px; }
+#sparky-demo-frame { display: block; width: 100%; height: min(780px, 78vh); min-height: 650px; border: 0; background: #fff; }
+
+@media (max-width: 720px) {
+  .demo-embed { width: calc(100vw - 20px); margin-top: 52px; border-radius: 14px; }
+  .demo-embed-bar { padding: 0 12px; }
+  .demo-embed-bar b { display: none; }
+  #sparky-demo-frame { height: 680px; min-height: 600px; }
+}
 
 .editorial-section { width: var(--content); margin: 0 auto; padding: 160px 0; display: grid; grid-template-columns: 0.9fr 1.1fr; gap: 12vw; align-items: start; }
 .editorial-copy { position: sticky; top: 130px; }

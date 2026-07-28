@@ -1,7 +1,3 @@
-import { mountSparkyDesktopPreview } from "./components/SparkyDesktopPreview.jsx";
-
-mountSparkyDesktopPreview(document.querySelector("#sparky-desktop-preview"));
-
 (() => {
   "use strict";
 

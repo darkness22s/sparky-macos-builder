@@ -88,10 +88,12 @@ function resolveDevProxyTarget(wsUrl: string | undefined): string | undefined {
 
 const devProxyTarget = resolveDevProxyTarget(configuredWsUrl);
 
-export default defineConfig(() => {
+export default defineConfig(({ mode }) => {
+  const demoBuild = mode === "demo";
   return {
+    base: demoBuild ? "/demo/" : "/",
     plugins: [
-      tanstackRouter(),
+      ...(demoBuild ? [] : [tanstackRouter()]),
       react(),
       babel({
         // We need to be explicit about the parser options after moving to @vitejs/plugin-react v6.0.0
@@ -171,9 +173,18 @@ export default defineConfig(() => {
       },
     },
     build: {
-      outDir: "dist",
+      outDir: demoBuild ? "dist-demo" : "dist",
       emptyOutDir: true,
-      sourcemap: buildSourcemap,
+      sourcemap: demoBuild ? false : buildSourcemap,
+      ...(demoBuild
+        ? {
+            rollupOptions: {
+              input: {
+                demo: "demo.html",
+              },
+            },
+          }
+        : {}),
     },
     test: {
       projects: [defineProject(unitTestProject)],

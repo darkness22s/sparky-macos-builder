@@ -56,7 +56,14 @@
     if (link && /(?:\/get\b|download|\.(?:exe|msi|zip)(?:$|\?))/i.test(link.href)) {
       send("download", { label: (link.textContent || "Download").trim().slice(0, 200) });
     }
-    const desktopRender = event.target.closest?.("#sparky-desktop-preview");
-    if (desktopRender) send("desktop_render_interaction", { label: desktopRender.id });
+    const demoEmbed = event.target.closest?.(".demo-embed");
+    if (demoEmbed) send("desktop_render_interaction", { label: "demo_embed" });
   }, true);
+
+  const demoFrame = document.querySelector("#sparky-demo-frame");
+  window.addEventListener("message", (event) => {
+    if (!demoFrame || event.origin !== window.location.origin || event.source !== demoFrame.contentWindow) return;
+    if (event.data?.type !== "sparky-demo-interaction") return;
+    send("desktop_render_interaction", { label: String(event.data.label || "demo").slice(0, 160) });
+  });
 })();
