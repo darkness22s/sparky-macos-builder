@@ -1,0 +1,68 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+
+import worker, { handleRequest, releaseConfig, requestedPlatform } from "./index.js";
+
+const env = {
+  AWS_RELEASE_BASE_URL: "https://downloads.example.test/releases/0.0.28/",
+  AWS_WINDOWS_BASE_URL: "https://downloads.example.test/releases/0.0.28/windows/",
+  AWS_MAC_ARM64_BASE_URL: "https://downloads.example.test/releases/0.0.28/macos/arm64/",
+  AWS_MAC_X64_BASE_URL: "https://downloads.example.test/releases/0.0.28/macos/x64/",
+  RELEASE_VERSION: "0.0.28",
+  RELEASE_PUBLISHED_AT: "2026-07-28T10:57:02.310Z",
+  RELEASE_CHANGELOG: "Launch build",
+  RELEASE_WINDOWS_SIZE: "342384168",
+  RELEASE_WINDOWS_SHA256: "C308C3C15654976B65E239D8820A603488193E547A653A7121DC639F516C276A",
+  RELEASE_MAC_ARM64_SIZE: "211000000",
+  RELEASE_MAC_ARM64_SHA256: "ARM64HASH",
+  RELEASE_MAC_X64_SIZE: "214000000",
+  RELEASE_MAC_X64_SHA256: "X64HASH",
+};
+
+test("the public Windows download redirects to the AWS installer", async () => {
+  const response = await handleRequest(new Request("https://sparky.llc/get?platform=windows"), env);
+  assert.equal(response.status, 302);
+  assert.equal(response.headers.get("location"), "https://downloads.example.test/releases/0.0.28/windows/Sparky.exe");
+});
+
+test("unsupported systems default to Windows and macOS resolves to Apple Silicon", async () => {
+  assert.equal(requestedPlatform(new Request("https://sparky.llc/get"), new URL("https://sparky.llc/get")), "win");
+  assert.equal(requestedPlatform(new Request("https://sparky.llc/get", { headers: { "User-Agent": "Mozilla/5.0 (X11; Linux x86_64)" } }), new URL("https://sparky.llc/get")), "win");
+  assert.equal(requestedPlatform(new Request("https://sparky.llc/get", { headers: { "User-Agent": "Mozilla/5.0 (Linux; Android 15)" } }), new URL("https://sparky.llc/get")), "win");
+
+  const arm = await handleRequest(new Request("https://sparky.llc/get?platform=macos"), env);
+  assert.equal(arm.headers.get("location"), "https://downloads.example.test/releases/0.0.28/macos/arm64/Sparky.dmg");
+  const intel = await handleRequest(new Request("https://sparky.llc/get?platform=macosintel"), env);
+  assert.equal(intel.headers.get("location"), "https://downloads.example.test/releases/0.0.28/macos/x64/Sparky.dmg");
+});
+
+test("the manifest describes the local launch build", async () => {
+  const response = await handleRequest(new Request("https://sparky.llc/get/manifest"), env);
+  const body = await response.json();
+  assert.equal(body.version, "0.0.28");
+  assert.equal(body.files[0].name, "Sparky.exe");
+  assert.equal(body.files[0].size, 342384168);
+  assert.equal(body.files[0].sha256, env.RELEASE_WINDOWS_SHA256);
+  assert.deepEqual(body.files.slice(1).map((file) => file.platform), ["macos-arm64", "macos-x64"]);
+  assert.deepEqual(body.files.slice(1).map((file) => file.sha256), [env.RELEASE_MAC_ARM64_SHA256, env.RELEASE_MAC_X64_SHA256]);
+});
+
+test("the desktop updater resolves only known AWS release assets", async () => {
+  const latest = await handleRequest(new Request("https://sparky.llc/get/updates/latest.yml"), env);
+  assert.equal(latest.status, 302);
+  assert.equal(latest.headers.get("location"), "https://downloads.example.test/releases/0.0.28/latest.yml");
+
+  const traversal = await handleRequest(new Request("https://sparky.llc/get/updates/%2e%2e%2fsecret"), env);
+  assert.equal(traversal.status, 404);
+});
+
+test("beta never replaces the stable launch build", async () => {
+  const response = await handleRequest(new Request("https://sparky.llc/get?channel=beta"), env);
+  assert.equal(response.status, 404);
+});
+
+test("invalid AWS release configuration fails closed", async () => {
+  assert.throws(() => releaseConfig({ ...env, AWS_RELEASE_BASE_URL: "http://insecure.example" }), /HTTPS AWS release URL/u);
+  const response = await worker.fetch(new Request("https://sparky.llc/get"), {});
+  assert.equal(response.status, 502);
+});

@@ -1,12 +1,23 @@
 name = "sparky-download"
 main = "src/index.js"
-compatibility_date = "2026-07-24"
+compatibility_date = "2026-07-28"
+compatibility_flags = ["nodejs_compat"]
 
-# R2 bucket for storing the installer
-# 1. Enable R2 at https://dash.cloudflare.com → R2
-# 2. Create a bucket named "sparky-installer"
-# 3. Upload the .exe to the bucket
-# 4. Uncomment the line below and run `npx wrangler deploy`
-# [[r2_buckets]]
-# binding = "INSTALLER_BUCKET"
-# bucket_name = "sparky-installer"
+[observability]
+enabled = true
+head_sampling_rate = 1
+
+[vars]
+AWS_RELEASE_BASE_URL = "https://sparky-downloads-494452560242.s3.us-east-1.amazonaws.com/releases/0.0.28"
+AWS_WINDOWS_BASE_URL = "https://sparky-downloads-494452560242.s3.us-east-1.amazonaws.com/releases/0.0.28/windows"
+AWS_MAC_ARM64_BASE_URL = "https://sparky-downloads-494452560242.s3.us-east-1.amazonaws.com/releases/0.0.28/macos/arm64"
+AWS_MAC_X64_BASE_URL = "https://sparky-downloads-494452560242.s3.us-east-1.amazonaws.com/releases/0.0.28/macos/x64"
+RELEASE_VERSION = "0.0.28"
+RELEASE_PUBLISHED_AT = "2026-07-28T10:57:02.310Z"
+RELEASE_CHANGELOG = "Sparky launch build"
+RELEASE_WINDOWS_SIZE = "342384168"
+RELEASE_WINDOWS_SHA256 = "C308C3C15654976B65E239D8820A603488193E547A653A7121DC639F516C276A"
+RELEASE_MAC_ARM64_SIZE = "236520164"
+RELEASE_MAC_ARM64_SHA256 = "69CAD4D400EE36B845D1E6E67DCBA108EB253B3DCB3855437B8F30FB5F5D0449"
+RELEASE_MAC_X64_SIZE = "248014090"
+RELEASE_MAC_X64_SHA256 = "CF29BAEAD97840330BBA6ACA17CF981B49894557A5C8F5626DBBB1C1A3A17255"

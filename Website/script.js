@@ -5,6 +5,16 @@
   const $$ = (selector, scope = document) => [...scope.querySelectorAll(selector)];
   const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 
+  const isMac = /Macintosh|Mac OS X|MacIntel|Darwin/i.test(navigator.userAgent);
+  const detectedDownload = isMac
+    ? { label: "Download for macOS", url: "https://sparky.llc/get?platform=macos&release=0.0.28" }
+    : { label: "Download for Windows", url: "https://sparky.llc/get?platform=windows&release=0.0.28" };
+  $$('[data-system-download]').forEach((link) => {
+    link.href = detectedDownload.url;
+    const label = $('[data-download-label]', link);
+    if (label) label.textContent = detectedDownload.label;
+  });
+
   const header = $("#site-header");
   const progress = $(".scroll-progress span");
   const updateScroll = () => {
