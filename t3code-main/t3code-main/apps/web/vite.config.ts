@@ -131,7 +131,10 @@ export default defineConfig(({ mode }) => {
       ),
       "import.meta.env.VITE_RELAY_OTLP_TRACES_TOKEN": JSON.stringify(configuredRelayTracingToken),
       "import.meta.env.VITE_HOSTED_APP_URL": JSON.stringify(configuredHostedAppUrl ?? ""),
-      "import.meta.env.VITE_HOSTED_APP_CHANNEL": JSON.stringify(configuredHostedAppChannel),
+      "import.meta.env.VITE_HOSTED_APP_CHANNEL": JSON.stringify(
+        demoBuild ? "latest" : configuredHostedAppChannel,
+      ),
+      "import.meta.env.VITE_SPARKY_DEMO": JSON.stringify(demoBuild ? "true" : "false"),
       "import.meta.env.APP_VERSION": JSON.stringify(configuredAppVersion),
     },
     resolve: {

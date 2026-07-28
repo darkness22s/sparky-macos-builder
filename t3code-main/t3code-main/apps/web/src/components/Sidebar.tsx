@@ -2824,7 +2824,11 @@ function SidebarBrand({ onBackdrop }: { onBackdrop: boolean }) {
       )}
       to="/"
     >
-      <img alt="" className="size-7 shrink-0 object-contain" src="/sparky-logo-small.svg" />
+      <img
+        alt=""
+        className="size-7 shrink-0 object-contain"
+        src={`${import.meta.env.BASE_URL}sparky-logo-small.svg`}
+      />
       <SparkyWordmark />
     </Link>
   );

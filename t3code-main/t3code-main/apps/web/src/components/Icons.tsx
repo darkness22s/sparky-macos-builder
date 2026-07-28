@@ -5,7 +5,7 @@ export type Icon = React.FC<SVGProps<SVGSVGElement>>;
 
 export const SparkyIcon: Icon = (props) => (
   <svg {...props} viewBox="0 0 600 600" fill="none">
-    <image href="/sparky-logo-small.svg" width="600" height="600" />
+    <image href={`${import.meta.env.BASE_URL}sparky-logo-small.svg`} width="600" height="600" />
   </svg>
 );
 

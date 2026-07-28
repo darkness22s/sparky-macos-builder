@@ -38,7 +38,11 @@ export function OnboardingGate() {
       <main className="relative w-full max-w-2xl overflow-hidden rounded-3xl border border-border bg-card shadow-2xl shadow-black/15">
         <header className="border-b border-border/70 px-6 py-6 sm:px-8">
           <div className="flex items-center gap-3">
-            <img alt="" className="size-11 object-contain" src="/sparky-logo-small.svg" />
+            <img
+              alt=""
+              className="size-11 object-contain"
+              src={`${import.meta.env.BASE_URL}sparky-logo-small.svg`}
+            />
             <div>
               <p className="text-xs font-semibold uppercase tracking-[0.16em] text-primary">
                 Welcome to Sparky

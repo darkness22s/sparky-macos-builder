@@ -4122,6 +4122,42 @@ function ChatViewContent(props: ChatViewProps) {
       return;
     }
     const threadIdForSend = activeThread.id;
+    if (import.meta.env.VITE_SPARKY_DEMO === "true") {
+      const createdAt = new Date().toISOString();
+      const demoUserMessageId = newMessageId();
+      const demoAssistantMessageId = newMessageId();
+      setOptimisticUserMessages((existing) => [
+        ...existing,
+        {
+          id: demoUserMessageId,
+          role: "user",
+          text: trimmed,
+          turnId: null,
+          createdAt,
+          updatedAt: createdAt,
+          streaming: false,
+        },
+      ]);
+      promptRef.current = "";
+      clearComposerDraftContent(composerDraftTarget);
+      composerRef.current?.resetCursorState();
+      window.setTimeout(() => {
+        const repliedAt = new Date().toISOString();
+        setOptimisticUserMessages((existing) => [
+          ...existing,
+          {
+            id: demoAssistantMessageId,
+            role: "assistant",
+            text: "Download Sparky to try.",
+            turnId: null,
+            createdAt: repliedAt,
+            updatedAt: repliedAt,
+            streaming: false,
+          },
+        ]);
+      }, 500);
+      return;
+    }
     const isFirstMessage = !isServerThread || activeThread.messages.length === 0;
     const baseBranchForWorktree =
       isFirstMessage && sendEnvMode === "worktree" && !activeThread.worktreePath
