@@ -335,6 +335,7 @@ const resolvePrimaryStartConfig = Effect.fn("desktop.backendConfiguration.resolv
     const environment = yield* DesktopEnvironment.DesktopEnvironment;
     const serverExposure = yield* DesktopServerExposure.DesktopServerExposure;
     const backendExposure = yield* serverExposure.backendConfig;
+    const sparkyExecutable = environment.platform === "win32" ? "sparky.exe" : "sparky";
 
     const bootstrap = {
       mode: "desktop" as const,
@@ -357,13 +358,13 @@ const resolvePrimaryStartConfig = Effect.fn("desktop.backendConfiguration.resolv
         ...backendChildEnvPatch(),
         ELECTRON_RUN_AS_NODE: "1",
         SPARKY_BINARY_PATH: environment.isPackaged
-          ? environment.path.join(environment.resourcesPath, "sparky", "sparky.exe")
+          ? environment.path.join(environment.resourcesPath, "sparky", sparkyExecutable)
           : environment.path.resolve(
               environment.rootDir,
               "../..",
               "target",
               "release",
-              "sparky.exe",
+              sparkyExecutable,
             ),
       },
       // Primary wants process.env (PATH, dev-runner's T3CODE_HOME, etc.).
