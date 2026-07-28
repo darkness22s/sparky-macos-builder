@@ -55,4 +55,6 @@ workflows:
                 test -s "$BITRISE_DEPLOY_DIR/macos/x64/Sparky.dmg"
       - deploy-to-bitrise-io@2: {}
 
-trigger_map: []
+trigger_map:
+  - push_branch: main
+    workflow: primary
