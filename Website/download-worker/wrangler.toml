@@ -1,0 +1,11 @@
+name = "sparky-download"
+main = "src/index.js"
+compatibility_date = "2026-07-28"
+compatibility_flags = ["nodejs_compat"]
+
+[observability]
+enabled = true
+head_sampling_rate = 1
+
+[vars]
+CONVEX_URL = "https://loyal-wildebeest-259.eu-west-1.convex.cloud"

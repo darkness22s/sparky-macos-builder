@@ -25,7 +25,7 @@
     <div class="container">
       <div class="hero-tag">Download</div>
       <h1>Install Sparky<br><em>on your machine.</em></h1>
-      <p class="hero-summary">Sparky runs on your computer and uses your own AI accounts. Detected <strong id="dl-os-badge">Windows</strong> — downloading the right version automatically.</p>
+      <p class="hero-summary">Sparky runs on your computer and uses your own AI accounts. Detected <strong id="dl-os-badge">Windows</strong> - downloading the right version automatically.</p>
     </div>
   </section>
 
@@ -61,8 +61,8 @@
   <section class="section" style="padding-top:0;">
     <div class="container">
       <p class="dl-note">
-        <strong>Windows:</strong> SmartScreen may show a warning since Sparky isn't code-signed yet — click <strong>"More info"</strong> then <strong>"Run anyway"</strong> to proceed.<br>
-        <strong>macOS:</strong> Gatekeeper will block the unsigned app — right-click the DMG and select <strong>"Open"</strong> then <strong>"Open"</strong> again in the dialog to bypass.
+        <strong>Windows:</strong> SmartScreen may show a warning since Sparky isn't code-signed yet - click <strong>"More info"</strong> then <strong>"Run anyway"</strong> to proceed.<br>
+        <strong>macOS:</strong> Gatekeeper will block the unsigned app - right-click the DMG and select <strong>"Open"</strong> then <strong>"Open"</strong> again in the dialog to bypass.
       </p>
     </div>
   </section>
@@ -76,6 +76,14 @@
   var names={win:'Windows',mac:'macOS',linux:'Linux'};
   var badge=document.getElementById('dl-os-badge');
   if(badge) badge.textContent=names[os]||'Windows';
+
+  fetch('/get/manifest',{cache:'no-store'})
+    .then(function(response){if(!response.ok)throw new Error('release unavailable');return response.json();})
+    .then(function(release){
+      var version=document.getElementById('dl-version');
+      if(version&&release.version)version.textContent=String(release.version).replace(/^v/,'');
+    })
+    .catch(function(){});
 
   // Highlight recommended card based on OS
   var card = document.getElementById('dl-card-'+os);
