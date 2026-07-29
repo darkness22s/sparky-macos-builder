@@ -9,6 +9,7 @@ import { getSignedUrl } from "@aws-sdk/s3-request-presigner";
 import { v } from "convex/values";
 import { internal } from "./_generated/api";
 import { action } from "./_generated/server";
+import type { Id } from "./_generated/dataModel";
 
 const ADMIN_EMAIL = "soliamanmagbari@gmail.com";
 const platformValidator = v.union(
@@ -18,6 +19,37 @@ const platformValidator = v.union(
 );
 
 type Platform = "windows-x64" | "macos-arm64" | "macos-x64";
+type UploadDraftFile = {
+  tag: string;
+  channel: "release" | "beta";
+  name: string;
+  size: number;
+  contentType: string;
+  platform: Platform;
+  sha256: string | null;
+};
+type PublishDraft = {
+  id: Id<"releases">;
+  tag: string;
+  name: string;
+  channel: "release" | "beta";
+  changelog: string;
+  files: Array<{
+    name: string;
+    size: number;
+    contentType: string;
+    platform: Platform;
+    sha256: string | null;
+  }>;
+};
+type UploadUrlResult = {
+  uploadUrl: string | null;
+  key: string;
+  expiresAt: number | null;
+  alreadyUploaded: boolean;
+  sha256: string | null;
+};
+type PublishResult = { version: string; publishedAt: number; fileCount: number };
 
 async function requireAdmin(ctx: { auth: { getUserIdentity(): Promise<{ email?: string } | null> } }) {
   const identity = await ctx.auth.getUserIdentity();
@@ -63,15 +95,39 @@ function publicUrl(baseUrl: string, key: string) {
   return `${baseUrl}/${key.split("/").map(encodeURIComponent).join("/")}`;
 }
 
+function isMissingObject(error: unknown) {
+  if (!error || typeof error !== "object") return false;
+  const candidate = error as { name?: string; $metadata?: { httpStatusCode?: number } };
+  return candidate.name === "NotFound"
+    || candidate.name === "NoSuchKey"
+    || candidate.$metadata?.httpStatusCode === 404;
+}
+
 export const createUploadUrl = action({
   args: { id: v.id("releases"), name: v.string(), platform: platformValidator },
-  returns: v.object({ uploadUrl: v.string(), key: v.string(), expiresAt: v.number() }),
-  handler: async (ctx, args) => {
+  returns: v.object({
+    uploadUrl: v.union(v.string(), v.null()),
+    key: v.string(),
+    expiresAt: v.union(v.number(), v.null()),
+    alreadyUploaded: v.boolean(),
+    sha256: v.union(v.string(), v.null()),
+  }),
+  handler: async (ctx, args): Promise<UploadUrlResult> => {
     await requireAdmin(ctx);
-    const file = await ctx.runQuery(internal.releases.getDraftForAwsUpload, args);
+    const file: UploadDraftFile | null = await ctx.runQuery(internal.releases.getDraftForAwsUpload, args);
     if (!file) throw new Error("The release file is not part of an active draft.");
     const { bucket, client } = awsConfig();
     const key = releaseKey(file.tag, file.platform, file.name);
+    const sha256: string | null = file.sha256?.toLowerCase() ?? null;
+    try {
+      const existing = await client.send(new HeadObjectCommand({ Bucket: bucket, Key: key }));
+      const existingSha256 = existing.Metadata?.sha256?.toLowerCase();
+      if (existing.ContentLength === file.size && (!sha256 || existingSha256 === sha256)) {
+        return { uploadUrl: null, key, expiresAt: null, alreadyUploaded: true, sha256 };
+      }
+    } catch (error) {
+      if (!isMissingObject(error)) throw error;
+    }
     const expiresIn = 60 * 60;
     const uploadUrl = await getSignedUrl(
       client,
@@ -80,22 +136,29 @@ export const createUploadUrl = action({
         Key: key,
         ContentType: file.contentType,
         CacheControl: "public, max-age=31536000, immutable",
+        Metadata: sha256 ? { sha256 } : undefined,
       }),
       { expiresIn },
     );
-    return { uploadUrl, key, expiresAt: Date.now() + expiresIn * 1_000 };
+    return {
+      uploadUrl,
+      key,
+      expiresAt: Date.now() + expiresIn * 1_000,
+      alreadyUploaded: false,
+      sha256,
+    };
   },
 });
 
 export const publish = action({
   args: { id: v.id("releases") },
   returns: v.object({ version: v.string(), publishedAt: v.number(), fileCount: v.number() }),
-  handler: async (ctx, args) => {
+  handler: async (ctx, args): Promise<PublishResult> => {
     await requireAdmin(ctx);
-    const release = await ctx.runQuery(internal.releases.getDraftForAwsPublish, args);
+    const release: PublishDraft | null = await ctx.runQuery(internal.releases.getDraftForAwsPublish, args);
     if (!release) throw new Error("The AWS release draft is missing or already published.");
     const { bucket, client, publicBaseUrl } = awsConfig();
-    const files = release.files.map((file) => ({
+    const files: Array<PublishDraft["files"][number] & { awsKey: string }> = release.files.map((file) => ({
       ...file,
       awsKey: releaseKey(release.tag, file.platform, file.name),
     }));
@@ -104,6 +167,11 @@ export const publish = action({
       const object = await client.send(new HeadObjectCommand({ Bucket: bucket, Key: file.awsKey }));
       if (object.ContentLength !== file.size) {
         throw new Error(`AWS upload size mismatch for ${file.name}.`);
+      }
+      const expectedSha256 = file.sha256?.toLowerCase();
+      const uploadedSha256 = object.Metadata?.sha256?.toLowerCase();
+      if (expectedSha256 && uploadedSha256 !== expectedSha256) {
+        throw new Error(`AWS checksum mismatch for ${file.name}.`);
       }
     }));
 

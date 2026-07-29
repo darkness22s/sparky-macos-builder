@@ -71,7 +71,7 @@ function validateMetadata(
   }>,
   channel: "release" | "beta",
 ) {
-  if (files.length < 1 || files.length > 12) throw new Error("Select between 1 and 12 release files.");
+  if (files.length < 1 || files.length > 20) throw new Error("Select between 1 and 20 release files.");
   const names = new Set<string>();
   for (const file of files) {
     if (!file.name || file.name.includes("/") || file.name.includes("\\") || !ALLOWED_FILE.test(file.name)) {
@@ -292,6 +292,7 @@ export const getDraftForAwsUpload = internalQuery({
     size: v.number(),
     contentType: v.string(),
     platform: platformValidator,
+    sha256: v.union(v.string(), v.null()),
   }), v.null()),
   handler: async (ctx, args) => {
     const release = await ctx.db.get(args.id);
@@ -305,6 +306,7 @@ export const getDraftForAwsUpload = internalQuery({
       size: file.size,
       contentType: file.contentType,
       platform: args.platform,
+      sha256: file.sha256 ?? null,
     };
   },
 });

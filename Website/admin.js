@@ -87,11 +87,12 @@ function setReleaseBusy(busy) {
   document.getElementById("refresh-releases").disabled = busy;
 }
 
-function uploadFileToAws(uploadUrl, file, completedBytes, totalBytes) {
+function uploadFileToAws(uploadUrl, file, completedBytes, totalBytes, sha256) {
   return new Promise((resolve, reject) => {
     const request = new XMLHttpRequest();
     request.open("PUT", uploadUrl);
     request.setRequestHeader("Content-Type", file.type || "application/octet-stream");
+    if (sha256) request.setRequestHeader("x-amz-meta-sha256", sha256);
     request.upload.addEventListener("progress", (event) => {
       if (event.lengthComputable) {
         const uploaded = completedBytes + event.loaded;
@@ -108,6 +109,11 @@ function uploadFileToAws(uploadUrl, file, completedBytes, totalBytes) {
     request.addEventListener("error", () => reject(new Error(`The AWS upload connection failed for ${file.name}.`)));
     request.send(file);
   });
+}
+
+async function sha256File(file) {
+  const digest = await crypto.subtle.digest("SHA-256", await file.arrayBuffer());
+  return [...new Uint8Array(digest)].map((byte) => byte.toString(16).padStart(2, "0")).join("");
 }
 
 function platformFiles() {
@@ -159,29 +165,43 @@ async function createDraftAndUpload() {
     const platformSummary = "Windows x64, Mac Apple Silicon, and Mac Intel";
     if (!window.confirm(`Publish ${form.tag} to ${platformSummary}? Every current installer and update feed will switch after AWS verifies the uploads.`)) return;
     setReleaseBusy(true);
-    setReleaseProgress(0, "Creating release draft...");
+    const totalBytes = form.files.reduce((total, entry) => total + entry.file.size, 0);
+    let hashedBytes = 0;
+    const preparedFiles = [];
+    for (const entry of form.files) {
+      setReleaseProgress((hashedBytes / totalBytes) * 4, `Checking ${entry.file.name}...`);
+      preparedFiles.push({ ...entry, sha256: await sha256File(entry.file) });
+      hashedBytes += entry.file.size;
+    }
+    setReleaseProgress(4, "Creating release draft...");
     const release = await convexCall("mutation", "releases:createDraft", {
       tag: form.tag,
       name: form.name,
       changelog: form.changelog,
       channel: form.channel,
-      files: form.files.map(({ platform, file }) => ({
+      files: preparedFiles.map(({ platform, file, sha256 }) => ({
         name: file.name,
         size: file.size,
         contentType: file.type || "application/octet-stream",
         platform,
+        sha256,
       })),
     });
 
     let completedBytes = 0;
-    const totalBytes = form.files.reduce((total, entry) => total + entry.file.size, 0);
-    for (const { platform, file } of form.files) {
+    for (const { platform, file } of preparedFiles) {
       const signed = await convexCall("action", "awsReleases:createUploadUrl", {
         id: release.id,
         name: file.name,
         platform,
       });
-      await uploadFileToAws(signed.uploadUrl, file, completedBytes, totalBytes);
+      if (signed.alreadyUploaded) {
+        completedBytes += file.size;
+        setReleaseProgress((completedBytes / totalBytes) * 96, `Verified existing AWS object for ${file.name}.`);
+        continue;
+      }
+      if (!signed.uploadUrl) throw new Error(`AWS did not return an upload URL for ${file.name}.`);
+      await uploadFileToAws(signed.uploadUrl, file, completedBytes, totalBytes, signed.sha256);
       completedBytes += file.size;
     }
     setReleaseProgress(97, "Verifying AWS objects and switching release feeds...");

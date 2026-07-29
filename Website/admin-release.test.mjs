@@ -20,5 +20,7 @@ test("stable releases require Windows, Apple Silicon, and Intel bundles", () => 
   }
   assert.match(script, /awsReleases:createUploadUrl/u);
   assert.match(script, /awsReleases:publish/u);
+  assert.match(script, /sha256File/u);
+  assert.match(script, /signed\.alreadyUploaded/u);
   assert.doesNotMatch(html, /Convex File Storage/u);
 });
