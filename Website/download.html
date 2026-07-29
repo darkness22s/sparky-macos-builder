@@ -21,7 +21,7 @@
         <a href="docs/overview.html">Docs</a>
         <a href="changelog.html">Changelog</a>
       </nav>
-      <a class="pill pill-dark nav-cta" id="nav-system-download" href="https://sparky.llc/get?platform=windows&amp;release=0.0.28">Download Sparky</a>
+      <a class="pill pill-dark nav-cta" id="nav-system-download" href="https://sparky.llc/get?platform=windows">Download Sparky</a>
     </header>
 
     <main>
@@ -32,7 +32,7 @@
           <h1>Download Sparky</h1>
           <p>Sparky runs locally on your computer. We detected <strong id="detected-system">Windows</strong>.</p>
           <div class="hero-actions">
-            <a class="pill pill-dark" id="primary-download" href="https://sparky.llc/get?platform=windows&amp;release=0.0.28">
+            <a class="pill pill-dark" id="primary-download" href="https://sparky.llc/get?platform=windows">
               <span id="primary-download-label">Download for Windows</span>
               <span class="material-symbols-rounded" aria-hidden="true">arrow_forward</span>
             </a>
@@ -51,19 +51,19 @@
             <span class="platform-kicker">Windows</span>
             <h3>Windows 10 or 11</h3>
             <p>For 64 bit Windows computers.</p>
-            <a class="pill pill-dark" href="https://sparky.llc/get?platform=windows&amp;release=0.0.28">Download Sparky.exe</a>
+            <a class="pill pill-dark" href="https://sparky.llc/get?platform=windows">Download Sparky.exe</a>
           </article>
           <article class="download-card" id="platform-mac">
             <span class="platform-kicker">macOS</span>
             <h3>Apple Silicon</h3>
             <p>For Macs with Apple M series chips.</p>
-            <a class="pill pill-dark" href="https://sparky.llc/get?platform=macos&amp;release=0.0.28">Download Sparky.dmg</a>
+            <a class="pill pill-dark" href="https://sparky.llc/get?platform=macos">Download Sparky.dmg</a>
           </article>
           <article class="download-card">
             <span class="platform-kicker">macOS</span>
             <h3>Intel</h3>
             <p>For Macs with Intel processors.</p>
-            <a class="pill pill-dark" href="https://sparky.llc/get?platform=macosintel&amp;release=0.0.28">Download Sparky.dmg</a>
+            <a class="pill pill-dark" href="https://sparky.llc/get?platform=macosintel">Download Sparky.dmg</a>
           </article>
         </div>
         <p class="download-release-meta">Version <strong id="release-version">0.0.28</strong> <span aria-hidden="true">|</span> <a href="changelog.html">What is new</a></p>
@@ -85,8 +85,8 @@
       (() => {
         const isMac = /Macintosh|Mac OS X|MacIntel|Darwin/i.test(navigator.userAgent);
         const detected = isMac
-          ? { name: "macOS", label: "Download for macOS", url: "https://sparky.llc/get?platform=macos&release=0.0.28", card: "platform-mac" }
-          : { name: "Windows", label: "Download for Windows", url: "https://sparky.llc/get?platform=windows&release=0.0.28", card: "platform-windows" };
+          ? { name: "macOS", label: "Download for macOS", url: "https://sparky.llc/get?platform=macos", card: "platform-mac" }
+          : { name: "Windows", label: "Download for Windows", url: "https://sparky.llc/get?platform=windows", card: "platform-windows" };
 
         document.getElementById("detected-system").textContent = detected.name;
         document.getElementById("primary-download-label").textContent = detected.label;

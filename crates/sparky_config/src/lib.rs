@@ -1,6 +1,6 @@
 pub const DEFAULT_TOOL_OUTPUT_LIMIT_BYTES: usize = 100_000;
-pub const DEFAULT_MAX_OUTPUT_TOKENS: u32 = 4_096;
-pub const DEFAULT_MAX_TURNS: usize = 40;
+pub const DEFAULT_MAX_OUTPUT_TOKENS: u32 = 16_384;
+pub const DEFAULT_MAX_TURNS: usize = 100;
 pub const DEFAULT_CONTEXT_WINDOW_TOKENS: usize = 128_000;
 
 #[derive(Debug, Clone, PartialEq, Eq)]

@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import worker, { handleRequest, releaseConfig, requestedPlatform } from "./index.js";
+import worker, { handleRequest, releaseConfig, requestedPlatform, updateRequest, validateManifest } from "./index.js";
 
 const env = {
   AWS_RELEASE_BASE_URL: "https://downloads.example.test/releases/0.0.28/",
@@ -26,9 +26,9 @@ test("the public Windows download redirects to the AWS installer", async () => {
 });
 
 test("unsupported systems default to Windows and macOS resolves to Apple Silicon", async () => {
-  assert.equal(requestedPlatform(new Request("https://sparky.llc/get"), new URL("https://sparky.llc/get")), "win");
-  assert.equal(requestedPlatform(new Request("https://sparky.llc/get", { headers: { "User-Agent": "Mozilla/5.0 (X11; Linux x86_64)" } }), new URL("https://sparky.llc/get")), "win");
-  assert.equal(requestedPlatform(new Request("https://sparky.llc/get", { headers: { "User-Agent": "Mozilla/5.0 (Linux; Android 15)" } }), new URL("https://sparky.llc/get")), "win");
+  assert.equal(requestedPlatform(new Request("https://sparky.llc/get"), new URL("https://sparky.llc/get")), "windows-x64");
+  assert.equal(requestedPlatform(new Request("https://sparky.llc/get", { headers: { "User-Agent": "Mozilla/5.0 (X11; Linux x86_64)" } }), new URL("https://sparky.llc/get")), "windows-x64");
+  assert.equal(requestedPlatform(new Request("https://sparky.llc/get", { headers: { "User-Agent": "Mozilla/5.0 (Linux; Android 15)" } }), new URL("https://sparky.llc/get")), "windows-x64");
 
   const arm = await handleRequest(new Request("https://sparky.llc/get?platform=macos"), env);
   assert.equal(arm.headers.get("location"), "https://downloads.example.test/releases/0.0.28/macos/arm64/Sparky.dmg");
@@ -40,7 +40,7 @@ test("the manifest describes the local launch build", async () => {
   const response = await handleRequest(new Request("https://sparky.llc/get/manifest"), env);
   const body = await response.json();
   assert.equal(body.version, "0.0.28");
-  assert.equal(body.files[0].name, "Sparky.exe");
+  assert.equal(body.files[0].name, "Sparky-x64.exe");
   assert.equal(body.files[0].size, 342384168);
   assert.equal(body.files[0].sha256, env.RELEASE_WINDOWS_SHA256);
   assert.deepEqual(body.files.slice(1).map((file) => file.platform), ["macos-arm64", "macos-x64"]);
@@ -56,13 +56,35 @@ test("the desktop updater resolves only known AWS release assets", async () => {
   assert.equal(traversal.status, 404);
 });
 
+test("architecture-specific updater paths cannot cross platforms", () => {
+  assert.deepEqual(updateRequest("/get/updates/windows/latest.yml"), { platform: "windows-x64", name: "latest.yml" });
+  assert.deepEqual(updateRequest("/get/updates/macos/arm64/latest-mac.yml"), { platform: "macos-arm64", name: "latest-mac.yml" });
+  assert.deepEqual(updateRequest("/get/updates/macos/x64/Sparky-x64.zip"), { platform: "macos-x64", name: "Sparky-x64.zip" });
+  assert.equal(updateRequest("/get/updates/macos/arm64/../secret"), null);
+});
+
+test("dynamic AWS manifests require complete HTTPS file metadata", () => {
+  const manifest = validateManifest({
+    version: "0.0.29",
+    files: [{
+      name: "latest-mac.yml",
+      platform: "macos-arm64",
+      size: 321,
+      contentType: "text/yaml",
+      url: "https://downloads.example.test/releases/0.0.29/macos/arm64/latest-mac.yml",
+    }],
+  });
+  assert.equal(manifest.files[0].platform, "macos-arm64");
+  assert.throws(() => validateManifest({ version: "0.0.29", files: [{ name: "bad", platform: "macos-arm64", size: 1, url: "http://unsafe.test/bad" }] }), /configured with HTTPS/u);
+});
+
 test("beta never replaces the stable launch build", async () => {
   const response = await handleRequest(new Request("https://sparky.llc/get?channel=beta"), env);
   assert.equal(response.status, 404);
 });
 
 test("invalid AWS release configuration fails closed", async () => {
-  assert.throws(() => releaseConfig({ ...env, AWS_RELEASE_BASE_URL: "http://insecure.example" }), /HTTPS AWS release URL/u);
+  assert.throws(() => releaseConfig({ ...env, AWS_RELEASE_BASE_URL: "http://insecure.example" }), /configured with HTTPS/u);
   const response = await worker.fetch(new Request("https://sparky.llc/get"), {});
   assert.equal(response.status, 502);
 });

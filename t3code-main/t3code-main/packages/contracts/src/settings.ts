@@ -376,7 +376,7 @@ export type ObservabilitySettings = typeof ObservabilitySettings.Type;
 export const DEFAULT_AUTOMATIC_GIT_FETCH_INTERVAL = Duration.seconds(30);
 
 /** Personality presets that modify Sparky's system prompt tone and behavior. */
-export const SparkyPersonality = Schema.Literal("coding", "everyday");
+export const SparkyPersonality = Schema.Literals(["coding", "everyday"]);
 export type SparkyPersonality = typeof SparkyPersonality.Type;
 
 export const ServerSettings = Schema.Struct({

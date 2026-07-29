@@ -20,6 +20,7 @@ import * as Fiber from "effect/Fiber";
 import * as PubSub from "effect/PubSub";
 import * as Scope from "effect/Scope";
 import * as Stream from "effect/Stream";
+import { getModelSelectionStringOptionValue } from "@t3tools/shared/model";
 
 import {
   ProviderAdapterProcessError,
@@ -61,10 +62,18 @@ export interface SparkyToolCompletedEvent {
   readonly isError: boolean;
 }
 
+export interface SparkyUsageEvent {
+  readonly promptTokens: number;
+  readonly completionTokens: number;
+  readonly totalTokens: number;
+  readonly cumulativeTotalTokens: number;
+}
+
 export interface SparkyStreamCallbacks {
   readonly onDelta?: ((delta: string) => void) | undefined;
   readonly onToolStarted?: ((event: SparkyToolStartedEvent) => void) | undefined;
   readonly onToolCompleted?: ((event: SparkyToolCompletedEvent) => void) | undefined;
+  readonly onUsage?: ((event: SparkyUsageEvent) => void) | undefined;
 }
 
 export interface SparkyAssistantSegmentCallbacks {
@@ -99,6 +108,10 @@ export function makeSparkyStreamDecoder(callbacks: SparkyStreamCallbacks = {}) {
         arguments?: unknown;
         output?: unknown;
         isError?: unknown;
+        promptTokens?: unknown;
+        completionTokens?: unknown;
+        totalTokens?: unknown;
+        cumulativeTotalTokens?: unknown;
       };
       if (event.type === "delta" && typeof event.delta === "string") {
         callbacks.onDelta?.(event.delta);
@@ -113,6 +126,21 @@ export function makeSparkyStreamDecoder(callbacks: SparkyStreamCallbacks = {}) {
           toolCallId: event.toolCallId,
           toolName: event.toolName,
           arguments: event.arguments,
+        });
+        return;
+      }
+      if (
+        event.type === "usage" &&
+        typeof event.promptTokens === "number" &&
+        typeof event.completionTokens === "number" &&
+        typeof event.totalTokens === "number" &&
+        typeof event.cumulativeTotalTokens === "number"
+      ) {
+        callbacks.onUsage?.({
+          promptTokens: event.promptTokens,
+          completionTokens: event.completionTokens,
+          totalTokens: event.totalTokens,
+          cumulativeTotalTokens: event.cumulativeTotalTokens,
         });
         return;
       }
@@ -274,6 +302,13 @@ function parseModelSelection(model: string | undefined): {
   return { provider, model: modelId };
 }
 
+function contextWindowTokensForModel(model: string): number {
+  const normalized = model.toLowerCase();
+  if (normalized.includes("gemini-1.5-pro")) return 1_048_576;
+  if (normalized.includes("claude-3-5-sonnet")) return 200_000;
+  return 128_000;
+}
+
 const SPARKY_SESSION_ID_PATTERN =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 
@@ -374,6 +409,7 @@ export function makeSparkyProcessArgs(input: {
   readonly cwd: string;
   readonly prompt: string;
   readonly model: string;
+  readonly reasoningEffort?: string | undefined;
   readonly sessionId?: string | undefined;
   readonly customInstructions?: string | undefined;
   readonly mcpUrl?: string | undefined;
@@ -388,14 +424,16 @@ export function makeSparkyProcessArgs(input: {
     selection.model,
     "--cwd",
     input.cwd,
-    "--prompt",
-    input.prompt,
+    "--prompt-stdin",
   ];
   if (selection.baseUrl) {
     args.push("--base-url", selection.baseUrl);
   }
   if (input.sessionId) {
     args.push("--session", input.sessionId);
+  }
+  if (input.reasoningEffort?.trim()) {
+    args.push("--effort", input.reasoningEffort.trim());
   }
   if (input.customInstructions?.trim()) {
     args.push("--append-system-prompt", input.customInstructions.trim());
@@ -412,6 +450,7 @@ function runSparky(input: {
   readonly cwd: string;
   readonly prompt: string;
   readonly model: string;
+  readonly reasoningEffort?: string | undefined;
   readonly environment: NodeJS.ProcessEnv;
   readonly activeChildren?: Map<string, SparkyChildProcess> | undefined;
   readonly childKey?: string | undefined;
@@ -431,11 +470,15 @@ function runSparky(input: {
           env: input.environment,
           windowsHide: true,
           shell: false,
-          stdio: ["ignore", "pipe", "pipe"],
+          stdio: ["pipe", "pipe", "pipe"],
         });
         if (input.childKey) input.activeChildren?.set(input.childKey, child);
 
         let stderr = "";
+        const appendStderr = (chunk: string) => {
+          const next = stderr + chunk;
+          stderr = next.length > 65_536 ? next.slice(-65_536) : next;
+        };
         const decoder = makeSparkyStreamDecoder(input.callbacks);
         child.stdout.setEncoding("utf8");
         child.stderr.setEncoding("utf8");
@@ -443,13 +486,22 @@ function runSparky(input: {
           decoder.push(chunk);
         });
         child.stderr.on("data", (chunk: string) => {
-          stderr += chunk;
+          appendStderr(chunk);
         });
+        child.stdin.on("error", (error) => {
+          appendStderr(`\nUnable to send the prompt to Sparky: ${error.message}`);
+        });
+        child.stdin.end(input.prompt, "utf8");
         child.once("error", reject);
         child.once("close", (code) => {
           if (input.childKey) input.activeChildren?.delete(input.childKey);
           if (code !== 0) {
-            reject(new Error(stderr.trim() || `Sparky exited with code ${code ?? "unknown"}.`));
+            reject(
+              new Error(
+                stderr.trim() ||
+                  `Sparky exited before returning a result (exit code ${code ?? "unknown"}).`,
+              ),
+            );
             return;
           }
           try {
@@ -495,7 +547,13 @@ export const makeSparkyAdapter = (options: SparkyAdapterOptions) =>
         }),
       );
 
-    const executeTurn = (state: SessionState, turnId: TurnId, prompt: string, model: string) => {
+    const executeTurn = (
+      state: SessionState,
+      turnId: TurnId,
+      prompt: string,
+      model: string,
+      reasoningEffort: string | undefined,
+    ) => {
       const threadId = state.session.threadId;
       const childKey = `${threadId}:${turnId}`;
       const cwd = state.session.cwd ?? process.cwd();
@@ -558,6 +616,7 @@ export const makeSparkyAdapter = (options: SparkyAdapterOptions) =>
           cwd,
           prompt,
           model,
+          reasoningEffort,
           environment: mcpSession
             ? {
                 ...options.environment,
@@ -579,6 +638,30 @@ export const makeSparkyAdapter = (options: SparkyAdapterOptions) =>
             : {}),
           callbacks: {
             onDelta: assistantSegments.pushDelta,
+            onUsage: (usage) => {
+              Effect.runSync(
+                publish({
+                  type: "thread.token-usage.updated",
+                  ...stamp(threadId, turnId),
+                  payload: {
+                    usage: {
+                      usedTokens: Math.max(0, Math.round(usage.totalTokens)),
+                      totalProcessedTokens: Math.max(
+                        0,
+                        Math.round(usage.cumulativeTotalTokens),
+                      ),
+                      maxTokens: contextWindowTokensForModel(model),
+                      inputTokens: Math.max(0, Math.round(usage.promptTokens)),
+                      outputTokens: Math.max(0, Math.round(usage.completionTokens)),
+                      lastUsedTokens: Math.max(0, Math.round(usage.totalTokens)),
+                      lastInputTokens: Math.max(0, Math.round(usage.promptTokens)),
+                      lastOutputTokens: Math.max(0, Math.round(usage.completionTokens)),
+                      compactsAutomatically: true,
+                    },
+                  },
+                }),
+              );
+            },
             onToolStarted: (event) => {
               assistantSegments.closeBeforeTool();
               const toolItemId = RuntimeItemId.make(event.toolCallId);
@@ -685,15 +768,47 @@ export const makeSparkyAdapter = (options: SparkyAdapterOptions) =>
       }).pipe(
         Effect.catch((error) =>
           Effect.gen(function* () {
+            const errorMessage = error?.message ?? "";
+            const isContextLengthError =
+              errorMessage.includes("context_length_exceeded") ||
+              errorMessage.includes("context length") ||
+              errorMessage.includes("Context window") ||
+              errorMessage.includes("context window");
+
+            // When the model's context window is exceeded, reset the session
+            // cursor so the next turn starts fresh instead of retrying with
+            // the same bloated conversation history.
+            if (isContextLengthError) {
+              yield* Effect.logWarning("context window exceeded - resetting session cursor", {
+                threadId,
+                turnId,
+              });
+              // Clear the resume cursor so the next sendTurn starts a new session
+              state.session = {
+                ...state.session,
+                resumeCursor: undefined,
+              };
+              // Reset the snapshot turns to prevent replays
+              state.snapshot = {
+                threadId,
+                turns: state.snapshot.turns.slice(-2), // keep only the last 2 turns
+              };
+            }
+
             yield* publish({
               type: "runtime.error",
               ...stamp(threadId, turnId),
-              payload: { message: error.message, class: "provider_error" },
+              payload: { message: errorMessage, class: "provider_error" },
             });
             yield* publish({
               type: "turn.completed",
               ...stamp(threadId, turnId),
-              payload: { state: "failed", errorMessage: error.message },
+              payload: {
+                state: "failed",
+                errorMessage: isContextLengthError
+                  ? "Conversation too long - the model's context window was exceeded. Starting a fresh session for the next message."
+                  : errorMessage,
+              },
             });
           }),
         ),
@@ -753,6 +868,9 @@ export const makeSparkyAdapter = (options: SparkyAdapterOptions) =>
             });
           }
           const model = input.modelSelection?.model ?? state.session.model ?? "GPT-5.6 Sol";
+          const reasoningEffort = input.modelSelection
+            ? getModelSelectionStringOptionValue(input.modelSelection, "reasoningEffort")
+            : undefined;
           state.nextTurn += 1;
           const turnId = TurnId.make(`sparky-${state.nextTurn}-${randomUUID()}`);
           state.session = {
@@ -762,7 +880,7 @@ export const makeSparkyAdapter = (options: SparkyAdapterOptions) =>
             model,
             updatedAt: new Date().toISOString(),
           };
-          const fiber = yield* executeTurn(state, turnId, prompt, model).pipe(
+          const fiber = yield* executeTurn(state, turnId, prompt, model, reasoningEffort).pipe(
             Effect.forkIn(adapterScope),
           );
           activeFibers.set(`${input.threadId}:${turnId}`, fiber);

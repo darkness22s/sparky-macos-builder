@@ -46,7 +46,7 @@ export class VcsProcess extends Context.Service<
   }
 >()("t3/vcs/VcsProcess") {}
 
-const DEFAULT_TIMEOUT_MS = 30_000;
+const DEFAULT_TIMEOUT_MS = 120_000;
 const DEFAULT_MAX_OUTPUT_BYTES = 1_000_000;
 const OUTPUT_TRUNCATED_MARKER = "\n\n[truncated]";
 

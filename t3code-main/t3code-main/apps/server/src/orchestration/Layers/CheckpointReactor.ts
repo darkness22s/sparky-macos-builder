@@ -12,8 +12,10 @@ import {
 import * as Cause from "effect/Cause";
 import * as Crypto from "effect/Crypto";
 import * as DateTime from "effect/DateTime";
+import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
+import * as Schedule from "effect/Schedule";
 import * as Option from "effect/Option";
 import type * as PlatformError from "effect/PlatformError";
 import * as Stream from "effect/Stream";
@@ -247,10 +249,47 @@ const make = Effect.gen(function* () {
       });
     }
 
-    yield* checkpointStore.captureCheckpoint({
-      cwd: input.cwd,
-      checkpointRef: targetCheckpointRef,
-    });
+    // Retry checkpoint capture up to 3 times with exponential backoff.
+    // If it still fails, log the error and mark the checkpoint as missing
+    // rather than crashing the entire turn.
+    const captured = yield* checkpointStore
+      .captureCheckpoint({
+        cwd: input.cwd,
+        checkpointRef: targetCheckpointRef,
+      })
+      .pipe(
+        Effect.retry({
+          while: (error) => {
+            const detail = error.message;
+            return !(
+              detail.includes("not a git repository") ||
+              detail.includes("Cannot chdir") ||
+              detail.toLowerCase().includes("permission denied")
+            );
+          },
+          times: 3,
+          schedule: Schedule.exponential(Duration.seconds(1), 2.0),
+        }),
+        Effect.as(true),
+        Effect.catch((error) =>
+          Effect.gen(function* () {
+            yield* Effect.logWarning("checkpoint capture failed after retries", {
+              threadId: input.threadId,
+              turnId: input.turnId,
+              cwd: input.cwd,
+              detail: error.message,
+            });
+            yield* appendCaptureFailureActivity({
+              threadId: input.threadId,
+              turnId: input.turnId,
+              detail: `Checkpoint capture failed: ${error.message}`,
+              createdAt: input.createdAt,
+            });
+            return false;
+          }),
+        ),
+      );
+    if (!captured) return;
 
     // Refresh the workspace entry index so the @-mention file picker
     // reflects files created or deleted during this turn.
@@ -512,10 +551,28 @@ const make = Effect.gen(function* () {
         return;
       }
 
-      yield* checkpointStore.captureCheckpoint({
-        cwd: checkpointCwd,
-        checkpointRef: baselineCheckpointRef,
-      });
+      // Retry baseline checkpoint capture. Failure is non-fatal - log and continue.
+      const captured = yield* checkpointStore
+        .captureCheckpoint({
+          cwd: checkpointCwd,
+          checkpointRef: baselineCheckpointRef,
+        })
+        .pipe(
+          Effect.retry({
+            times: 2,
+            schedule: Schedule.exponential(Duration.seconds(1), 2.0),
+          }),
+          Effect.as(true),
+          Effect.catch((error) =>
+            Effect.logWarning("baseline checkpoint capture failed", {
+              threadId: thread.id,
+              turnId: turnId,
+              cwd: checkpointCwd,
+              detail: error.message,
+            }).pipe(Effect.as(false)),
+          ),
+        );
+      if (!captured) return;
       yield* receiptBus.publish({
         type: "checkpoint.baseline.captured",
         threadId: thread.id,
@@ -594,10 +651,26 @@ const make = Effect.gen(function* () {
       return;
     }
 
-    yield* checkpointStore.captureCheckpoint({
-      cwd: checkpointCwd,
-      checkpointRef: baselineCheckpointRef,
-    });
+    const captured = yield* checkpointStore
+      .captureCheckpoint({
+        cwd: checkpointCwd,
+        checkpointRef: baselineCheckpointRef,
+      })
+      .pipe(
+        Effect.retry({
+          times: 2,
+          schedule: Schedule.exponential(Duration.seconds(1), 2.0),
+        }),
+        Effect.as(true),
+        Effect.catch((error) =>
+          Effect.logWarning("domain baseline checkpoint capture failed", {
+            threadId,
+            cwd: checkpointCwd,
+            detail: error.message,
+          }).pipe(Effect.as(false)),
+        ),
+      );
+    if (!captured) return;
     yield* receiptBus.publish({
       type: "checkpoint.baseline.captured",
       threadId,

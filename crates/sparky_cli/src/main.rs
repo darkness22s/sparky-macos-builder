@@ -1,7 +1,8 @@
 use clap::Parser;
 use sparky_agent::{AgentLoop, AgentLoopOptions};
 use sparky_ai::{
-    AnthropicProvider, AssistantMessageEvent, GeminiProvider, LlmProvider, OpenAiProvider,
+    codex_auth_status, login_codex, logout_codex, AnthropicProvider, AssistantMessageEvent,
+    CodexProvider, GeminiProvider, LlmProvider, OpenAiProvider,
 };
 use sparky_config::DEFAULT_MAX_TURNS;
 use sparky_extensions::{EventBus, JsExtensionRunner, SparkyEvent};
@@ -11,14 +12,34 @@ use std::env;
 use std::io::{self, Write};
 use std::path::Path;
 use std::sync::Arc;
+use tokio::io::AsyncReadExt;
 use tracing_subscriber::EnvFilter;
 
 #[derive(Parser, Debug)]
 #[command(name = "sparky")]
 #[command(about = "Sparky AI Coding Agent", long_about = None)]
 struct Cli {
+    #[arg(long, help = "Sign in with a ChatGPT Codex subscription")]
+    codex_login: bool,
+
+    #[arg(long, help = "Print ChatGPT Codex authentication status as JSON")]
+    codex_auth_status: bool,
+
+    #[arg(long, help = "Remove the saved ChatGPT Codex authentication")]
+    codex_logout: bool,
+
     #[arg(short, long, help = "Prompt to execute directly")]
     prompt: Option<String>,
+
+    #[arg(long, conflicts_with = "prompt", help = "Read the prompt from stdin")]
+    prompt_stdin: bool,
+
+    #[arg(
+        long,
+        value_parser = ["none", "minimal", "low", "medium", "high", "xhigh", "max", "ultra"],
+        help = "Reasoning effort for models that support it"
+    )]
+    effort: Option<String>,
 
     #[arg(
         short = 'r',
@@ -215,6 +236,19 @@ async fn main() -> anyhow::Result<()> {
 
     let cli = Cli::parse();
 
+    if cli.codex_login {
+        println!("{}", serde_json::to_string(&login_codex().await?)?);
+        return Ok(());
+    }
+    if cli.codex_auth_status {
+        println!("{}", serde_json::to_string(&codex_auth_status())?);
+        return Ok(());
+    }
+    if cli.codex_logout {
+        println!("{}", serde_json::to_string(&logout_codex().await?)?);
+        return Ok(());
+    }
+
     if !cli.json && !cli.json_stream {
         tracing_subscriber::fmt()
             .with_env_filter(EnvFilter::from_default_env().add_directive("sparky=info".parse()?))
@@ -222,6 +256,7 @@ async fn main() -> anyhow::Result<()> {
     }
 
     let provider: Arc<dyn LlmProvider> = match cli.provider.to_lowercase().as_str() {
+        "openai-codex" | "codex" | "chatgpt" => Arc::new(CodexProvider::new()),
         "anthropic" => {
             let key = required_api_key("ANTHROPIC_API_KEY")?;
             Arc::new(AnthropicProvider::new(key, cli.base_url.clone()))
@@ -379,13 +414,25 @@ async fn main() -> anyhow::Result<()> {
         model_name: cli.model.clone(),
         max_turns: DEFAULT_MAX_TURNS,
         temperature: Some(0.7),
+        reasoning_effort: cli.effort.clone(),
         append_system_prompt: cli.append_system_prompt.clone(),
     };
 
     let agent_loop = AgentLoop::new(provider, tool_registry, event_bus, loop_options);
 
     const DEFAULT_PROMPT: &str = "Summarize your available tools and environment.";
-    let prompt = cli.prompt.as_deref().unwrap_or(DEFAULT_PROMPT);
+    let prompt_from_stdin = if cli.prompt_stdin {
+        let mut prompt = String::new();
+        tokio::io::stdin().read_to_string(&mut prompt).await?;
+        anyhow::ensure!(!prompt.trim().is_empty(), "Prompt stdin was empty");
+        Some(prompt)
+    } else {
+        None
+    };
+    let prompt = prompt_from_stdin
+        .as_deref()
+        .or(cli.prompt.as_deref())
+        .unwrap_or(DEFAULT_PROMPT);
     if !cli.json && !cli.json_stream {
         if cli.prompt.is_some() {
             println!("\nUser Prompt: {}\n", prompt);

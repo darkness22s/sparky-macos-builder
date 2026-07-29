@@ -16,6 +16,7 @@ pub struct AgentLoopOptions {
     pub model_name: String,
     pub max_turns: usize,
     pub temperature: Option<f32>,
+    pub reasoning_effort: Option<String>,
     pub append_system_prompt: Option<String>,
 }
 
@@ -444,6 +445,7 @@ impl Default for AgentLoopOptions {
             model_name: "gpt-4o".to_string(),
             max_turns: DEFAULT_MAX_TURNS,
             temperature: Some(0.7),
+            reasoning_effort: None,
             append_system_prompt: None,
         }
     }
@@ -531,6 +533,7 @@ impl AgentLoop {
                 model: self.options.model_name.clone(),
                 temperature: self.options.temperature,
                 max_tokens: Some(max_output_tokens_for_model(&self.options.model_name)),
+                reasoning_effort: self.options.reasoning_effort.clone(),
                 tools: tools_schemas.clone(),
                 ..Default::default()
             };
@@ -714,6 +717,7 @@ impl AgentLoop {
                 model: self.options.model_name.clone(),
                 temperature: self.options.temperature,
                 max_tokens: Some(max_output_tokens_for_model(&self.options.model_name)),
+                reasoning_effort: self.options.reasoning_effort.clone(),
                 tools: Vec::new(),
                 ..Default::default()
             };

@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { CloudIcon, SaveIcon } from "lucide-react";
+import { SaveIcon } from "lucide-react";
 
 import { usePrimarySettings, useUpdatePrimarySettings } from "../../hooks/useSettings";
 import { Button } from "../ui/button";
@@ -57,9 +57,9 @@ export function PersonalizeSettingsPanel() {
 
   return (
     <SettingsPageContainer>
-      <SettingsSection>
+      <SettingsSection title="Personality">
         <SettingsRow
-          title="Personality"
+          title="Default tone"
           description="Choose a default tone for Sparky responses"
           control={
             <Select
@@ -92,7 +92,10 @@ export function PersonalizeSettingsPanel() {
       </SettingsSection>
 
       <SettingsSection title="Custom instructions">
-        <SettingsRow description="Extra guidance appended to the system prompt on top of your chosen personality.">
+        <SettingsRow
+          title="Instructions"
+          description="Extra guidance appended to the system prompt on top of your chosen personality."
+        >
           <div className="space-y-3 pb-4">
             <Textarea
               aria-label="Custom instructions"

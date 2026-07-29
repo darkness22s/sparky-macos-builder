@@ -1,6 +1,5 @@
 #!/usr/bin/env node
 
-
 import { fromYaml } from "@t3tools/shared/schemaYaml";
 import { HostProcessPlatform } from "@t3tools/shared/hostProcess";
 import { clerkFrontendApiHostnameFromPublishableKey } from "@t3tools/shared/relayAuth";
@@ -1079,19 +1078,9 @@ img = Image.open(src)
 img.resize((sz, sz), Image.LANCZOS).save(dst)
 `;
 
-function resizeWithPython(
-  sourcePath: string,
-  destPath: string,
-  size: number,
-  verbose: boolean,
-) {
+function resizeWithPython(sourcePath: string, destPath: string, size: number, verbose: boolean) {
   return runCommand(
-    ChildProcess.make("python", [
-      "-c", PY_RESIZE_SCRIPT,
-      sourcePath,
-      destPath,
-      String(size),
-    ]),
+    ChildProcess.make("python", ["-c", PY_RESIZE_SCRIPT, sourcePath, destPath, String(size)]),
     { label: `python resize ${size}x${size}`, verbose },
   );
 }
@@ -1128,7 +1117,9 @@ function generateMacIconSet(
       const retinaOutPath = path.join(iconsetDir, `icon_${size}x${size}@2x.png`);
       if (trySips) {
         yield* runCommand(
-          ChildProcess.make({})`sips -z ${retinaSize} ${retinaSize} ${sourcePng} --out ${retinaOutPath}`,
+          ChildProcess.make(
+            {},
+          )`sips -z ${retinaSize} ${retinaSize} ${sourcePng} --out ${retinaOutPath}`,
           { label: `sips icon ${size}x${size}@2x`, verbose },
         );
       } else {
@@ -1186,14 +1177,7 @@ function stageMacIcons(
       yield* resizeWithPython(sourcePng, iconPngPath, 512, verbose);
     }
 
-    yield* generateMacIconSet(
-      sourcePng,
-      iconIcnsPath,
-      tmpRoot,
-      path,
-      verbose,
-      prebuiltIcns,
-    );
+    yield* generateMacIconSet(sourcePng, iconIcnsPath, tmpRoot, path, verbose, prebuiltIcns);
   });
 }
 
@@ -1349,7 +1333,14 @@ export const resolveGitHubPublishConfig = Effect.fn("resolveGitHubPublishConfig"
     Option.getOrUndefined(env.githubRepository)?.trim() ||
     ""
   ).trim();
-  if (!rawRepo) return undefined;
+  if (!rawRepo) {
+    return updateChannel === "latest"
+      ? {
+          provider: "generic" as const,
+          url: "https://sparky.llc/get/updates",
+        }
+      : undefined;
+  }
 
   const [owner, repo, ...rest] = rawRepo.split("/");
   if (!owner || !repo || rest.length > 0) return undefined;

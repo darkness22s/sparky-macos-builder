@@ -68,6 +68,26 @@ describe("makeSparkyStreamDecoder", () => {
     expect(decoder.finish()).toEqual({ response: "Done" });
   });
 
+  it("forwards real token usage events to the desktop context meter", () => {
+    const usage: unknown[] = [];
+    const decoder = makeSparkyStreamDecoder({ onUsage: (value) => usage.push(value) });
+    decoder.push(
+      '{"type":"usage","promptTokens":1200,"completionTokens":80,' +
+        '"totalTokens":1280,"cumulativeTotalTokens":2400}\n' +
+        '{"type":"result","response":"Done"}\n',
+    );
+
+    expect(decoder.finish()).toEqual({ response: "Done" });
+    expect(usage).toEqual([
+      {
+        promptTokens: 1200,
+        completionTokens: 80,
+        totalTokens: 1280,
+        cumulativeTotalTokens: 2400,
+      },
+    ]);
+  });
+
   it("rejects malformed protocol events instead of silently buffering forever", () => {
     const decoder = makeSparkyStreamDecoder();
     decoder.push("not-json\n");
@@ -169,8 +189,23 @@ describe("Sparky session continuity", () => {
 
     expect(args).toContain("--session");
     expect(args.at(args.indexOf("--session") + 1)).toBe("11111111-1111-4111-8111-111111111111");
-    expect(args.at(args.indexOf("--prompt") + 1)).toBe("Now make it green");
+    expect(args).toContain("--prompt-stdin");
+    expect(args).not.toContain("Now make it green");
     expect(args.join(" ")).not.toContain("Continue this coding conversation");
+  });
+
+  it("keeps long prompts off the Windows command line and forwards reasoning effort", () => {
+    const prompt = "x".repeat(100_000);
+    const args = makeSparkyProcessArgs({
+      cwd: "C:\\workspace",
+      prompt,
+      model: "openai-codex/gpt-5.6-sol",
+      reasoningEffort: "xhigh",
+    });
+
+    expect(args).toContain("--prompt-stdin");
+    expect(args).not.toContain(prompt);
+    expect(args.at(args.indexOf("--effort") + 1)).toBe("xhigh");
   });
 
   it("persists separate thread bindings and restores them after adapter restart", () => {

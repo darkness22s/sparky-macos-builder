@@ -34,7 +34,7 @@
       <header class="topbar">
         <a class="brand" href="admin.html"><span class="brand-mark"></span><span>Sparky</span><span class="brand-sub">Admin</span></a>
         <div class="topbar-actions">
-          <button class="release-shortcut" type="button" data-open-releases>Upload &amp; publish release</button>
+          <button class="release-shortcut" type="button" data-open-releases>Update all apps</button>
           <div class="account"><span><b>Live workspace</b><small id="account-email"></small></span><div id="user-button"></div></div>
         </div>
       </header>
@@ -45,7 +45,7 @@
       </nav>
 
       <div id="analytics-workspace" class="workspace-view">
-        <section class="hero-row"><div><span class="eyebrow"><i></i> LIVE PRODUCT SIGNALS</span><h1>Good afternoon.</h1><p>One clear view of how people discover, explore, and use Sparky.</p></div><div class="date-chip">Last 30 days</div></section>
+        <section class="hero-row"><div><span class="eyebrow"><i></i> LIVE PRODUCT SIGNALS</span><h1>Good afternoon.</h1><p>One clear view of how people discover, explore, and use Sparky.</p></div><div class="hero-actions"><button id="analytics-update-button" class="release-shortcut" type="button">Update all apps</button><div class="date-chip">Last 30 days</div></div></section>
         <section id="metric-grid" class="metric-grid"></section>
         <section class="lower-grid">
           <article class="panel chart-panel"><div class="panel-heading"><div><span class="eyebrow">TRAFFIC</span><h2>Daily page views</h2></div><span class="legend"><i></i> Views</span></div><div id="chart"></div></article>
@@ -65,22 +65,25 @@
 
         <section class="release-grid">
           <article class="panel release-panel">
-            <div class="panel-heading"><div><span class="eyebrow">NEW BUILD</span><h2>Upload a release draft</h2></div><span class="manual-badge">Manual publish</span></div>
-            <div class="storage-note"><strong>Convex File Storage</strong><span>Your signed-in admin account authorizes the upload. Large installers are split into reliable 16 MiB storage chunks.</span></div>
+            <div class="panel-heading"><div><span class="eyebrow">NEW BUILD</span><h2>Update every desktop build</h2></div><span class="manual-badge">AWS release</span></div>
+            <div class="storage-note"><strong>Direct to AWS</strong><span>Your signed-in admin account authorizes short-lived uploads. Installer bytes never pass through the browser app or Convex storage.</span></div>
             <div class="field-row">
               <label class="field"><span>Version tag</span><input id="release-tag" type="text" placeholder="v0.0.30" /></label>
               <label class="field"><span>Release name</span><input id="release-name" type="text" placeholder="Sparky v0.0.30" /></label>
               <label class="field"><span>Channel</span><select id="release-channel"><option value="release">Release</option><option value="beta">Beta</option></select></label>
             </div>
             <label class="field"><span>Changelog</span><textarea id="release-changelog" rows="8" placeholder="- Added...&#10;- Fixed..."></textarea></label>
-            <label class="field file-field"><span>Build files</span><input id="release-files" type="file" multiple accept=".exe,.dmg,.AppImage,.zip,.blockmap,.yml,.yaml" /><small>Stored directly in Convex; 323 MB builds are supported. For Windows updates include the installer, its .blockmap, and latest.yml.</small></label>
+            <div class="platform-files" aria-label="Release files by platform">
+              <label class="field file-field platform-file"><span>Windows x64</span><input id="release-files-windows" type="file" multiple accept=".exe,.blockmap,.yml,.yaml" /><small>Sparky-x64.exe, its blockmap, and latest.yml.</small></label>
+              <label class="field file-field platform-file"><span>Mac Apple Silicon</span><input id="release-files-mac-arm64" type="file" multiple accept=".dmg,.zip,.blockmap,.yml,.yaml" /><small>ARM64 DMG plus latest-mac.yml and updater files.</small></label>
+              <label class="field file-field platform-file"><span>Mac Intel</span><input id="release-files-mac-x64" type="file" multiple accept=".dmg,.zip,.blockmap,.yml,.yaml" /><small>x64 DMG plus latest-mac.yml and updater files.</small></label>
+            </div>
             <div id="release-progress" class="release-progress" hidden><div><span></span></div><p></p></div>
             <div id="release-error" class="form-message error" role="alert" hidden></div>
             <div class="release-actions">
-              <button id="upload-release" class="button" type="button">Create draft &amp; upload</button>
-              <button id="publish-release" class="button button-publish" type="button" disabled>Publish now</button>
+              <button id="upload-release" class="button button-publish" type="button">Update all platforms</button>
             </div>
-            <p class="publish-warning">Publishing a Release immediately changes the website download and makes the desktop updater announce it on its next check. Publishing a Beta never replaces the stable download.</p>
+            <p class="publish-warning">A Release is published only after AWS confirms every selected object. The website and architecture-specific desktop updater feeds switch together; a Beta never replaces the stable download.</p>
           </article>
 
           <article class="panel releases-panel">

@@ -42,8 +42,8 @@ import {
   reduceDesktopUpdateStateOnUpdateAvailable,
 } from "./updateMachine.ts";
 
-const AUTO_UPDATE_STARTUP_DELAY = "15 seconds";
-const AUTO_UPDATE_POLL_INTERVAL = "4 minutes";
+const AUTO_UPDATE_STARTUP_DELAY = "1 minute";
+const AUTO_UPDATE_POLL_INTERVAL = "1 minute";
 
 const AppUpdateYmlConfig = Schema.Record(Schema.String, Schema.String);
 type AppUpdateYmlConfig = typeof AppUpdateYmlConfig.Type;
@@ -524,23 +524,28 @@ export const make = Effect.gen(function* () {
   }).pipe(Effect.withSpan("desktop.updates.installDownloadedUpdate"));
 
   const startUpdatePollers: Effect.Effect<void, never, Scope.Scope> = Effect.gen(function* () {
+    const runCheck = (reason: "startup" | "poll") =>
+      checkForUpdates(reason).pipe(
+        Effect.catchCause((cause) => {
+          if (Cause.hasInterruptsOnly(cause)) {
+            return Effect.void;
+          }
+          const error = new DesktopUpdatePollerError({ poller: reason, cause });
+          return logUpdaterError(error.message, {
+            errorTag: error._tag,
+            poller: error.poller,
+          });
+        }),
+      );
+
     yield* Effect.sleep(AUTO_UPDATE_STARTUP_DELAY).pipe(
-      Effect.andThen(checkForUpdates("startup")),
-      Effect.catchCause((cause) => {
-        if (Cause.hasInterruptsOnly(cause)) {
-          return Effect.void;
-        }
-        const error = new DesktopUpdatePollerError({ poller: "startup", cause });
-        return logUpdaterError(error.message, {
-          errorTag: error._tag,
-          poller: error.poller,
-        });
-      }),
-      Effect.forkScoped,
-    );
-    yield* Effect.sleep(AUTO_UPDATE_POLL_INTERVAL).pipe(
-      Effect.andThen(checkForUpdates("poll")),
-      Effect.forever,
+      Effect.andThen(runCheck("startup")),
+      Effect.andThen(
+        Effect.sleep(AUTO_UPDATE_POLL_INTERVAL).pipe(
+          Effect.andThen(runCheck("poll")),
+          Effect.forever,
+        ),
+      ),
       Effect.catchCause((cause) => {
         if (Cause.hasInterruptsOnly(cause)) {
           return Effect.void;

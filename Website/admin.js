@@ -1,11 +1,9 @@
 const ADMIN_EMAIL = "soliamanmagbari@gmail.com";
-const UPLOAD_CHUNK_BYTES = 16 * 1024 * 1024;
 const key = document.querySelector('meta[name="clerk-publishable-key"]')?.content;
 const convexUrl = document.querySelector('meta[name="convex-client-url"]')?.content;
 const views = ["auth-view", "blocked-view", "dashboard", "error-view"];
 const show = (id) => views.forEach((view) => { document.getElementById(view).hidden = view !== id; });
 const compactNumber = new Intl.NumberFormat("en", { notation: "compact", maximumFractionDigits: 1 });
-let pendingRelease = null;
 let releaseBusy = false;
 let convexToken = null;
 
@@ -86,49 +84,38 @@ function setReleaseProgress(percent, message) {
 function setReleaseBusy(busy) {
   releaseBusy = busy;
   document.getElementById("upload-release").disabled = busy;
-  document.getElementById("publish-release").disabled = busy || !pendingRelease;
   document.getElementById("refresh-releases").disabled = busy;
 }
 
-function uploadChunk(uploadUrl, chunk, contentType, onProgress) {
+function uploadFileToAws(uploadUrl, file, completedBytes, totalBytes) {
   return new Promise((resolve, reject) => {
     const request = new XMLHttpRequest();
-    request.open("POST", uploadUrl);
-    request.setRequestHeader("Content-Type", contentType);
+    request.open("PUT", uploadUrl);
+    request.setRequestHeader("Content-Type", file.type || "application/octet-stream");
     request.upload.addEventListener("progress", (event) => {
-      if (event.lengthComputable) onProgress(event.loaded);
+      if (event.lengthComputable) {
+        const uploaded = completedBytes + event.loaded;
+        setReleaseProgress((uploaded / totalBytes) * 96, `Uploading ${file.name} to AWS...`);
+      }
     });
     request.addEventListener("load", () => {
-      let payload = null;
-      try {
-        payload = JSON.parse(request.responseText || "null");
-      } catch {
-        // The status-based error below includes enough context for the admin.
-      }
-      if (request.status < 200 || request.status >= 300 || !payload?.storageId) {
-        reject(new Error(payload?.error || `Convex upload failed (HTTP ${request.status}).`));
+      if (request.status < 200 || request.status >= 300) {
+        reject(new Error(`AWS rejected ${file.name} (HTTP ${request.status}).`));
         return;
       }
-      resolve(payload.storageId);
+      resolve();
     });
-    request.addEventListener("error", () => reject(new Error("The Convex upload connection failed.")));
-    request.send(chunk);
+    request.addEventListener("error", () => reject(new Error(`The AWS upload connection failed for ${file.name}.`)));
+    request.send(file);
   });
 }
 
-async function uploadFile(file, completedBytes, totalBytes) {
-  const chunks = [];
-  const chunkCount = Math.ceil(file.size / UPLOAD_CHUNK_BYTES);
-  for (let offset = 0, partNumber = 1; offset < file.size; offset += UPLOAD_CHUNK_BYTES, partNumber += 1) {
-    const chunk = file.slice(offset, Math.min(offset + UPLOAD_CHUNK_BYTES, file.size));
-    const uploadUrl = await convexCall("mutation", "releases:generateUploadUrl");
-    const storageId = await uploadChunk(uploadUrl, chunk, file.type || "application/octet-stream", (loaded) => {
-      const uploaded = completedBytes + offset + loaded;
-      setReleaseProgress((uploaded / totalBytes) * 100, `Uploading ${file.name} (${partNumber}/${chunkCount})...`);
-    });
-    chunks.push({ storageId, size: chunk.size });
-  }
-  return { name: file.name, chunks };
+function platformFiles() {
+  return [
+    ["windows-x64", [...document.getElementById("release-files-windows").files]],
+    ["macos-arm64", [...document.getElementById("release-files-mac-arm64").files]],
+    ["macos-x64", [...document.getElementById("release-files-mac-x64").files]],
+  ].flatMap(([platform, files]) => files.map((file) => ({ platform, file })));
 }
 
 function validateReleaseForm() {
@@ -136,18 +123,23 @@ function validateReleaseForm() {
   const name = document.getElementById("release-name").value.trim() || `Sparky ${tag}`;
   const channel = document.getElementById("release-channel").value;
   const changelog = document.getElementById("release-changelog").value.trim();
-  const files = [...document.getElementById("release-files").files];
+  const files = platformFiles();
 
   if (!/^v?\d+\.\d+\.\d+(?:[-+][0-9A-Za-z.-]+)?$/u.test(tag)) {
     throw new Error("Use a valid version tag, for example v0.0.30 or v0.0.30-beta.1.");
   }
   if (!changelog) throw new Error("Add at least one changelog entry.");
-  if (!files.length) throw new Error("Select the release build files.");
-  if (!files.some((file) => /\.(?:exe|dmg|AppImage|zip)$/u.test(file.name))) {
-    throw new Error("Include at least one installer build (.exe, .dmg, .AppImage, or .zip).");
+  const namesFor = (platform) => new Set(files.filter((entry) => entry.platform === platform).map((entry) => entry.file.name));
+  const windows = namesFor("windows-x64");
+  const arm64 = namesFor("macos-arm64");
+  const macX64 = namesFor("macos-x64");
+  if (![...windows].some((name) => name.endsWith(".exe")) || !windows.has("latest.yml")) {
+    throw new Error("Windows x64 needs its .exe installer and latest.yml.");
   }
-  if (channel === "release" && !files.some((file) => file.name === "latest.yml")) {
-    throw new Error("Stable desktop updates require the matching latest.yml file.");
+  for (const [label, names] of [["Mac Apple Silicon", arm64], ["Mac Intel", macX64]]) {
+    if (![...names].some((name) => name.endsWith(".dmg")) || !names.has("latest-mac.yml")) {
+      throw new Error(`${label} needs its .dmg installer and latest-mac.yml.`);
+    }
   }
 
   return {
@@ -162,58 +154,56 @@ function validateReleaseForm() {
 async function createDraftAndUpload() {
   if (releaseBusy) return;
   setReleaseError();
-  setReleaseBusy(true);
-  pendingRelease = null;
   try {
     const form = validateReleaseForm();
+    const platformSummary = "Windows x64, Mac Apple Silicon, and Mac Intel";
+    if (!window.confirm(`Publish ${form.tag} to ${platformSummary}? Every current installer and update feed will switch after AWS verifies the uploads.`)) return;
+    setReleaseBusy(true);
     setReleaseProgress(0, "Creating release draft...");
     const release = await convexCall("mutation", "releases:createDraft", {
       tag: form.tag,
       name: form.name,
       changelog: form.changelog,
       channel: form.channel,
-      files: form.files.map((file) => ({
+      files: form.files.map(({ platform, file }) => ({
         name: file.name,
         size: file.size,
         contentType: file.type || "application/octet-stream",
+        platform,
       })),
     });
 
     let completedBytes = 0;
-    const totalBytes = form.files.reduce((total, file) => total + file.size, 0);
-    const uploadedFiles = [];
-    for (const file of form.files) {
-      uploadedFiles.push(await uploadFile(file, completedBytes, totalBytes));
+    const totalBytes = form.files.reduce((total, entry) => total + entry.file.size, 0);
+    for (const { platform, file } of form.files) {
+      const signed = await convexCall("action", "awsReleases:createUploadUrl", {
+        id: release.id,
+        name: file.name,
+        platform,
+      });
+      await uploadFileToAws(signed.uploadUrl, file, completedBytes, totalBytes);
       completedBytes += file.size;
     }
-    setReleaseProgress(99, "Finalizing the Convex release draft...");
-    await convexCall("mutation", "releases:completeDraft", { id: release.id, files: uploadedFiles });
-
-    pendingRelease = {
-      id: release.id,
-      tag: form.tag,
-      channel: form.channel,
-    };
-    setReleaseProgress(100, "Draft uploaded. Review it, then press Publish now.");
-    document.getElementById("publish-release").disabled = false;
-    await loadReleases();
+    setReleaseProgress(97, "Verifying AWS objects and switching release feeds...");
+    const published = await convexCall("action", "awsReleases:publish", { id: release.id });
+    setReleaseProgress(100, `${published.version} is live for all three desktop platforms.`);
+    await Promise.all([loadReleases(), loadPublishedRelease()]);
   } catch (error) {
-    setReleaseError(error instanceof Error ? error.message : "Unable to upload the release.");
+    setReleaseError(error instanceof Error ? error.message : "Unable to publish the release update.");
   } finally {
     setReleaseBusy(false);
   }
 }
 
-async function publishRelease(release = pendingRelease) {
+async function publishRelease(release) {
   if (!release || releaseBusy) return;
   const channelLabel = release.channel === "beta" ? "Beta" : "Release";
-  if (!window.confirm(`Publish ${release.tag} as ${channelLabel}? This cannot be mistaken for a draft.`)) return;
+  if (!window.confirm(`Retry publishing ${release.tag} as ${channelLabel}? AWS must already contain every file in this draft.`)) return;
 
   setReleaseError();
   setReleaseBusy(true);
   try {
-    await convexCall("mutation", "releases:publish", { id: release.id });
-    if (pendingRelease?.id === release.id) pendingRelease = null;
+    await convexCall("action", "awsReleases:publish", { id: release.id });
     setReleaseProgress(100, release.channel === "beta"
       ? "Beta published. The stable website download was not changed."
       : "Release published. The website and update feed now point to this build.");
@@ -273,7 +263,7 @@ function makeReleaseCard(release) {
     const publish = document.createElement("button");
     publish.type = "button";
     publish.className = "text-button publish";
-    publish.textContent = `Publish ${release.channel === "beta" ? "Beta" : "Release"}`;
+    publish.textContent = `Retry AWS publish`;
     publish.addEventListener("click", () => void publishRelease({
       id: release.id,
       tag: release.version,
@@ -324,8 +314,8 @@ function setupReleaseWorkspace() {
     button.addEventListener("click", () => activateWorkspace(button.dataset.workspace));
   });
   document.querySelector("[data-open-releases]").addEventListener("click", () => activateWorkspace("releases-workspace"));
+  document.getElementById("analytics-update-button").addEventListener("click", () => activateWorkspace("releases-workspace"));
   document.getElementById("upload-release").addEventListener("click", () => void createDraftAndUpload());
-  document.getElementById("publish-release").addEventListener("click", () => void publishRelease());
   document.getElementById("refresh-releases").addEventListener("click", () => void loadReleases());
 }
 

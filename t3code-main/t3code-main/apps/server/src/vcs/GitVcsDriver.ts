@@ -676,6 +676,7 @@ export const makeVcsDriverShape = Effect.fn("makeGitVcsDriverShape")(function* (
             cwd: input.cwd,
             args: ["read-tree", "HEAD"],
             env: commitEnv,
+            timeoutMs: 120_000,
           });
         }
 
@@ -684,6 +685,7 @@ export const makeVcsDriverShape = Effect.fn("makeGitVcsDriverShape")(function* (
           cwd: input.cwd,
           args: ["add", "-A", "--", "."],
           env: commitEnv,
+          timeoutMs: 300_000,
         });
 
         const writeTreeResult = yield* execute({
@@ -691,6 +693,7 @@ export const makeVcsDriverShape = Effect.fn("makeGitVcsDriverShape")(function* (
           cwd: input.cwd,
           args: ["write-tree"],
           env: commitEnv,
+          timeoutMs: 120_000,
         });
         const treeOid = writeTreeResult.stdout.trim();
         if (treeOid.length === 0) {
@@ -709,6 +712,7 @@ export const makeVcsDriverShape = Effect.fn("makeGitVcsDriverShape")(function* (
           cwd: input.cwd,
           args: ["commit-tree", treeOid, "-m", message],
           env: commitEnv,
+          timeoutMs: 120_000,
         });
         const commitOid = commitTreeResult.stdout.trim();
         if (commitOid.length === 0) {
@@ -725,6 +729,7 @@ export const makeVcsDriverShape = Effect.fn("makeGitVcsDriverShape")(function* (
           operation,
           cwd: input.cwd,
           args: ["update-ref", input.checkpointRef, commitOid],
+          timeoutMs: 60_000,
         });
       }).pipe(Effect.ensuring(cleanupTempIndex));
     }),

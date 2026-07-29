@@ -7,8 +7,8 @@
 
   const isMac = /Macintosh|Mac OS X|MacIntel|Darwin/i.test(navigator.userAgent);
   const detectedDownload = isMac
-    ? { label: "Download for macOS", url: "https://sparky.llc/get?platform=macos&release=0.0.28" }
-    : { label: "Download for Windows", url: "https://sparky.llc/get?platform=windows&release=0.0.28" };
+    ? { label: "Download for macOS", url: "https://sparky.llc/get?platform=macos" }
+    : { label: "Download for Windows", url: "https://sparky.llc/get?platform=windows" };
   $$('[data-system-download]').forEach((link) => {
     link.href = detectedDownload.url;
     const label = $('[data-download-label]', link);

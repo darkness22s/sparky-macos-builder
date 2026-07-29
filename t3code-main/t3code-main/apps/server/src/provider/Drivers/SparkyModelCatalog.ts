@@ -1,16 +1,72 @@
+// @effect-diagnostics nodeBuiltinImport:off
 import type { ServerProviderModel } from "@t3tools/contracts";
+import { createModelCapabilities } from "@t3tools/shared/model";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 
 type FetchImplementation = typeof globalThis.fetch;
 
 type ProviderDefinition = {
-  readonly env: "OPENAI_API_KEY" | "ANTHROPIC_API_KEY" | "GEMINI_API_KEY" | "OPENCODE_API_KEY";
-  readonly prefix: "openai" | "anthropic" | "google" | "opencode";
-  readonly label: "OpenAI" | "Claude" | "Google" | "OpenCode Zen";
+  readonly env?: "OPENAI_API_KEY" | "ANTHROPIC_API_KEY" | "GEMINI_API_KEY" | "OPENCODE_API_KEY";
+  readonly prefix: "openai-codex" | "openai" | "anthropic" | "google" | "opencode";
+  readonly label: "OpenAI Codex" | "OpenAI" | "Claude" | "Google" | "OpenCode Zen";
   readonly load: (
     apiKey: string,
     fetchImplementation: FetchImplementation,
   ) => Promise<ReadonlyArray<RemoteModel>>;
 };
+
+const CODEX_MODELS: ReadonlyArray<RemoteModel> = [
+  { id: "gpt-5.4", name: "GPT-5.4" },
+  { id: "gpt-5.4-mini", name: "GPT-5.4 Mini" },
+  { id: "gpt-5.5", name: "GPT-5.5" },
+  { id: "gpt-5.6-luna", name: "GPT-5.6 Luna" },
+  { id: "gpt-5.6-sol", name: "GPT-5.6 Sol" },
+  { id: "gpt-5.6-terra", name: "GPT-5.6 Terra" },
+];
+
+const CODEX_CAPABILITIES = createModelCapabilities({
+  optionDescriptors: [
+    {
+      id: "reasoningEffort",
+      label: "Reasoning",
+      type: "select",
+      options: [
+        { id: "low", label: "Low" },
+        { id: "medium", label: "Medium", isDefault: true },
+        { id: "high", label: "High" },
+        { id: "xhigh", label: "Extra High" },
+        { id: "max", label: "Max" },
+        { id: "ultra", label: "Ultra" },
+      ],
+      currentValue: "medium",
+    },
+  ],
+});
+
+function hasCodexAuthentication(environment: NodeJS.ProcessEnv): boolean {
+  const environmentHome = environment.USERPROFILE?.trim() || environment.HOME?.trim();
+  const authDirectory =
+    environment.SPARKY_CODEX_HOME?.trim() ||
+    environment.CODEX_HOME?.trim() ||
+    (environmentHome ? join(environmentHome, ".codex") : undefined);
+  if (!authDirectory) return false;
+  try {
+    const credentials: unknown = JSON.parse(
+      readFileSync(join(authDirectory, "auth.json"), "utf8"),
+    );
+    return (
+      isRecord(credentials) &&
+      credentials.auth_mode === "chatgpt" &&
+      isRecord(credentials.tokens) &&
+      Boolean(nonEmptyString(credentials.tokens.access_token)) &&
+      Boolean(nonEmptyString(credentials.tokens.refresh_token)) &&
+      Boolean(nonEmptyString(credentials.tokens.account_id))
+    );
+  } catch {
+    return false;
+  }
+}
 
 type RemoteModel = {
   readonly id: string;
@@ -157,6 +213,11 @@ async function loadOpenCodeModels(
 
 const PROVIDERS: ReadonlyArray<ProviderDefinition> = [
   {
+    prefix: "openai-codex",
+    label: "OpenAI Codex",
+    load: async () => CODEX_MODELS,
+  },
+  {
     env: "OPENAI_API_KEY",
     prefix: "openai",
     label: "OpenAI",
@@ -187,6 +248,9 @@ export async function discoverSparkyModels(
   fetchImplementation: FetchImplementation = globalThis.fetch,
 ): Promise<SparkyModelDiscovery> {
   const configured = PROVIDERS.flatMap((provider) => {
+    if (!provider.env) {
+      return hasCodexAuthentication(environment) ? [{ provider, apiKey: "authenticated" }] : [];
+    }
     const apiKey = environment[provider.env]?.trim();
     return apiKey ? [{ provider, apiKey }] : [];
   });
@@ -208,7 +272,7 @@ export async function discoverSparkyModels(
               shortName: name,
               subProvider: provider.label,
               isCustom: false,
-              capabilities: null,
+              capabilities: provider.prefix === "openai-codex" ? CODEX_CAPABILITIES : null,
             },
           ];
         });

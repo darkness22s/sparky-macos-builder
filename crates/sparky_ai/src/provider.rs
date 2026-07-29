@@ -10,6 +10,7 @@ pub struct CompletionOptions {
     pub model: String,
     pub temperature: Option<f32>,
     pub max_tokens: Option<u32>,
+    pub reasoning_effort: Option<String>,
     pub thinking_level: ThinkingLevel,
     pub tools: Vec<ToolParamSchema>,
 }
@@ -20,6 +21,7 @@ impl Default for CompletionOptions {
             model: "default".to_string(),
             temperature: Some(0.7),
             max_tokens: Some(sparky_config::DEFAULT_MAX_OUTPUT_TOKENS),
+            reasoning_effort: None,
             thinking_level: ThinkingLevel::Off,
             tools: Vec::new(),
         }

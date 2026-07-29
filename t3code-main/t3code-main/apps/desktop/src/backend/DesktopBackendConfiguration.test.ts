@@ -286,8 +286,6 @@ describe("DesktopBackendConfiguration", () => {
           linuxEntryPath,
           "--bootstrap-fd",
           "0",
-          "--dev-url",
-          devServerUrl,
         ]);
         assert.notInclude(config.args, "bash");
         assert.notInclude(config.args, "/bin/sh");

@@ -9,6 +9,7 @@ head_sampling_rate = 1
 
 [vars]
 AWS_RELEASE_BASE_URL = "https://sparky-downloads-494452560242.s3.us-east-1.amazonaws.com/releases/0.0.28"
+AWS_RELEASE_MANIFEST_URL = "https://sparky-downloads-494452560242.s3.us-east-1.amazonaws.com/releases/latest.json"
 AWS_WINDOWS_BASE_URL = "https://sparky-downloads-494452560242.s3.us-east-1.amazonaws.com/releases/0.0.28/windows"
 AWS_MAC_ARM64_BASE_URL = "https://sparky-downloads-494452560242.s3.us-east-1.amazonaws.com/releases/0.0.28/macos/arm64"
 AWS_MAC_X64_BASE_URL = "https://sparky-downloads-494452560242.s3.us-east-1.amazonaws.com/releases/0.0.28/macos/x64"

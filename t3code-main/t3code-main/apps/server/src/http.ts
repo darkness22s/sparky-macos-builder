@@ -1,4 +1,6 @@
+// @effect-diagnostics nodeBuiltinImport:off
 import Mime from "@effect/platform-node/Mime";
+import { spawn } from "node:child_process";
 import {
   AuthOrchestrationOperateScope,
   AuthOrchestrationReadScope,
@@ -40,7 +42,13 @@ import { browserApiCorsAllowedHeaders, browserApiCorsAllowedMethods } from "./ht
 
 const OTLP_TRACES_PROXY_PATH = "/api/observability/v1/traces";
 const LOOPBACK_HOSTNAMES = new Set(["127.0.0.1", "::1", "localhost"]);
-const DESKTOP_RENDERER_ORIGINS = ["t3code://app", "t3code-dev://app"];
+const DESKTOP_RENDERER_ORIGINS = [
+  "t3code://app",
+  "t3code-dev://app",
+  "sparky://app",
+  "sparky-dev://app",
+];
+const SPARKY_CODEX_AUTH_ROUTE = "/api/sparky/codex-auth";
 
 export const browserApiCorsLayer = Layer.unwrap(
   Effect.gen(function* () {
@@ -93,6 +101,104 @@ const authenticateRawRouteWithScope = (
       return yield* failEnvironmentScopeRequired(scope);
     }
   });
+
+type SparkyCodexAuthStatus = {
+  readonly authenticated: boolean;
+  readonly accountId?: string | null;
+  readonly expires?: number | null;
+};
+
+class SparkyCodexAuthCommandError extends Data.TaggedError("SparkyCodexAuthCommandError")<{
+  readonly detail: string;
+  readonly cause?: unknown;
+}> {}
+
+const runSparkyCodexAuthCommand = (argument: string) =>
+  Effect.tryPromise({
+    try: () =>
+      new Promise<SparkyCodexAuthStatus>((resolve, reject) => {
+        const binaryPath = process.env.SPARKY_BINARY_PATH?.trim() || "sparky";
+        const child = spawn(binaryPath, [argument], {
+          env: process.env,
+          windowsHide: true,
+          shell: false,
+          stdio: ["ignore", "pipe", "pipe"],
+        });
+        let stdout = "";
+        let stderr = "";
+        child.stdout.setEncoding("utf8");
+        child.stderr.setEncoding("utf8");
+        child.stdout.on("data", (chunk: string) => {
+          stdout += chunk;
+        });
+        child.stderr.on("data", (chunk: string) => {
+          stderr += chunk;
+        });
+        child.once("error", reject);
+        child.once("close", (code) => {
+          if (code !== 0) {
+            reject(
+              new SparkyCodexAuthCommandError({
+                detail: stderr.trim() || `Sparky exited with code ${code ?? "unknown"}.`,
+              }),
+            );
+            return;
+          }
+          try {
+            resolve(JSON.parse(stdout.trim()) as SparkyCodexAuthStatus);
+          } catch (cause) {
+            reject(
+              new SparkyCodexAuthCommandError({
+                detail: "Sparky returned invalid Codex authentication status.",
+                cause,
+              }),
+            );
+          }
+        });
+      }),
+    catch: (cause) =>
+      cause instanceof SparkyCodexAuthCommandError
+        ? cause
+        : new SparkyCodexAuthCommandError({
+            detail: cause instanceof Error ? cause.message : String(cause),
+            cause,
+          }),
+  });
+
+const sparkyCodexAuthResponse = (argument: string) =>
+  runSparkyCodexAuthCommand(argument).pipe(
+    Effect.map((status) => HttpServerResponse.jsonUnsafe(status)),
+    Effect.catch((error) =>
+      Effect.succeed(HttpServerResponse.jsonUnsafe({ error: error.detail }, { status: 500 })),
+    ),
+  );
+
+export const sparkyCodexAuthRouteLayer = Layer.mergeAll(
+  HttpRouter.add(
+    "GET",
+    SPARKY_CODEX_AUTH_ROUTE,
+    Effect.gen(function* () {
+      yield* authenticateRawRouteWithScope(AuthOrchestrationReadScope);
+      return yield* sparkyCodexAuthResponse("--codex-auth-status");
+    }),
+  ),
+  HttpRouter.add(
+    "POST",
+    `${SPARKY_CODEX_AUTH_ROUTE}/login`,
+    Effect.gen(function* () {
+      yield* authenticateRawRouteWithScope(AuthOrchestrationOperateScope);
+      return yield* sparkyCodexAuthResponse("--codex-login");
+    }),
+  ),
+  HttpRouter.add(
+    "POST",
+    `${SPARKY_CODEX_AUTH_ROUTE}/logout`,
+    Effect.gen(function* () {
+      yield* authenticateRawRouteWithScope(AuthOrchestrationOperateScope);
+      return yield* sparkyCodexAuthResponse("--codex-logout");
+    }),
+  ),
+);
 
 export const serverEnvironmentHttpApiLayer = HttpApiBuilder.group(
   EnvironmentHttpApi,

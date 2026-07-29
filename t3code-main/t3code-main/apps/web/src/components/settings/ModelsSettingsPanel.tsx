@@ -1,8 +1,19 @@
-import { useMemo, useState, type ComponentType, type SVGProps } from "react";
-import { CheckCircle2Icon, KeyRoundIcon, SaveIcon, Trash2Icon } from "lucide-react";
-import { ProviderDriverKind, ProviderInstanceId, type ProviderInstanceConfig } from "@t3tools/contracts";
+import { useEffect, useMemo, useState, type ComponentType, type SVGProps } from "react";
+import {
+  CheckCircle2Icon,
+  KeyRoundIcon,
+  LoaderCircleIcon,
+  SaveIcon,
+  Trash2Icon,
+} from "lucide-react";
+import {
+  ProviderDriverKind,
+  ProviderInstanceId,
+  type ProviderInstanceConfig,
+} from "@t3tools/contracts";
 
 import { usePrimarySettings, useUpdatePrimarySettings } from "../../hooks/useSettings";
+import { resolvePrimaryEnvironmentHttpUrl } from "../../environments/primary/target";
 import { ClaudeAI, Gemini, OpenAI, OpenCodeIcon } from "../Icons";
 import { Button } from "../ui/button";
 import { SettingsPageContainer, SettingsSection } from "./settingsLayout";
@@ -11,6 +22,47 @@ type Logo = ComponentType<SVGProps<SVGSVGElement>>;
 
 const SPARKY_INSTANCE_ID = ProviderInstanceId.make("sparky");
 const SPARKY_DRIVER = ProviderDriverKind.make("sparky");
+const CODEX_AUTH_PATH = "/api/sparky/codex-auth";
+
+type CodexAuthStatus = {
+  readonly authenticated: boolean;
+  readonly accountId?: string | null;
+  readonly expires?: number | null;
+};
+
+async function codexAuthRequest(path = "", method = "GET"): Promise<CodexAuthStatus> {
+  const requestUrl = resolvePrimaryEnvironmentHttpUrl(`${CODEX_AUTH_PATH}${path}`);
+  let response: Response;
+  try {
+    response = await fetch(requestUrl, {
+      method,
+      credentials: "include",
+      signal: AbortSignal.timeout(path === "/login" ? 15 * 60_000 : 20_000),
+    });
+  } catch (cause) {
+    const detail = cause instanceof Error ? cause.message : String(cause);
+    throw new Error(
+      `Could not reach Sparky's local authentication service (${detail}). Restart Sparky and try again.`,
+      { cause },
+    );
+  }
+  const responseText = await response.text();
+  let payload: CodexAuthStatus & { readonly error?: string };
+  try {
+    payload = responseText
+      ? (JSON.parse(responseText) as CodexAuthStatus & { readonly error?: string })
+      : { authenticated: false };
+  } catch (cause) {
+    throw new Error(
+      `Sparky's authentication service returned an invalid response (HTTP ${response.status}).`,
+      { cause },
+    );
+  }
+  if (!response.ok) {
+    throw new Error(payload.error || `ChatGPT authentication failed (HTTP ${response.status}).`);
+  }
+  return payload;
+}
 
 const MODEL_APIS: ReadonlyArray<{
   readonly id: string;
@@ -58,12 +110,58 @@ export function ModelsSettingsPanel() {
   const settings = usePrimarySettings();
   const updateSettings = useUpdatePrimarySettings();
   const [drafts, setDrafts] = useState<Record<string, string>>({});
+  const [codexAuth, setCodexAuth] = useState<CodexAuthStatus | null>(null);
+  const [codexAuthBusy, setCodexAuthBusy] = useState(false);
+  const [codexAuthError, setCodexAuthError] = useState<string | null>(null);
 
   const instance = settings.providerInstances[SPARKY_INSTANCE_ID];
   const variables = useMemo(
     () => new Map((instance?.environment ?? []).map((variable) => [variable.name, variable])),
     [instance?.environment],
   );
+
+  useEffect(() => {
+    let active = true;
+    void codexAuthRequest()
+      .then((status) => {
+        if (active) setCodexAuth(status);
+      })
+      .catch((error: unknown) => {
+        if (active) setCodexAuthError(error instanceof Error ? error.message : String(error));
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  const refreshSparkyProvider = () => {
+    const nextInstance: ProviderInstanceConfig = instance ?? {
+      driver: SPARKY_DRIVER,
+      displayName: "Sparky",
+      enabled: true,
+      environment: [],
+      config: { binaryPath: "" },
+    };
+    updateSettings({
+      providerInstances: {
+        [SPARKY_INSTANCE_ID]: { ...nextInstance },
+      },
+    });
+  };
+
+  const updateCodexAuthentication = async (operation: "login" | "logout") => {
+    setCodexAuthBusy(true);
+    setCodexAuthError(null);
+    try {
+      const status = await codexAuthRequest(`/${operation}`, "POST");
+      setCodexAuth(status);
+      refreshSparkyProvider();
+    } catch (error) {
+      setCodexAuthError(error instanceof Error ? error.message : String(error));
+    } finally {
+      setCodexAuthBusy(false);
+    }
+  };
 
   const commitKey = (envName: string, value: string) => {
     const knownNames = new Set(MODEL_APIS.map((api) => api.envName));
@@ -111,10 +209,7 @@ export function ModelsSettingsPanel() {
           const configured = stored?.valueRedacted === true || Boolean(stored?.value);
           const draft = drafts[envName] ?? "";
           return (
-            <div
-              key={id}
-              className="border-t border-border/60 px-4 py-4 first:border-t-0 sm:px-5"
-            >
+            <div key={id} className="border-t border-border/60 px-4 py-4 first:border-t-0 sm:px-5">
               <div className="flex items-start gap-3">
                 <span className="mt-0.5 flex size-9 shrink-0 items-center justify-center rounded-xl border border-border/70 bg-background/70">
                   <Logo className="size-5" aria-hidden />
@@ -166,6 +261,36 @@ export function ModelsSettingsPanel() {
                       </Button>
                     ) : null}
                   </div>
+                  {id === "openai" ? (
+                    <div className="mt-2">
+                      <button
+                        type="button"
+                        className="inline-flex items-center gap-1.5 text-xs text-muted-foreground/60 transition-colors hover:text-muted-foreground disabled:opacity-50"
+                        disabled={codexAuthBusy}
+                        onClick={() =>
+                          void updateCodexAuthentication(
+                            codexAuth?.authenticated ? "logout" : "login",
+                          )
+                        }
+                      >
+                        {codexAuthBusy ? (
+                          <LoaderCircleIcon className="size-3 animate-spin" />
+                        ) : codexAuth?.authenticated ? (
+                          <CheckCircle2Icon className="size-3 text-emerald-500" />
+                        ) : null}
+                        {codexAuth?.authenticated
+                          ? "Signed in with ChatGPT subscription"
+                          : codexAuthBusy
+                            ? "Signing in to ChatGPT…"
+                            : "Already have a subscription? Sign in with ChatGPT"}
+                      </button>
+                      {codexAuthError ? (
+                        <p role="alert" className="mt-1 text-xs text-destructive">
+                          {codexAuthError}
+                        </p>
+                      ) : null}
+                    </div>
+                  ) : null}
                 </div>
               </div>
             </div>

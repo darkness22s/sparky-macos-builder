@@ -1,4 +1,8 @@
+// @effect-diagnostics nodeBuiltinImport:off globalDate:off
 import { describe, expect, it } from "vite-plus/test";
+import { mkdirSync, rmSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { tmpdir } from "node:os";
 
 import { discoverSparkyModels } from "./SparkyModelCatalog.ts";
 
@@ -10,6 +14,38 @@ function jsonResponse(value: unknown, status = 200): Response {
 }
 
 describe("discoverSparkyModels", () => {
+  it("adds ChatGPT Codex subscription models when the native auth file exists", async () => {
+    const authDirectory = join(tmpdir(), `sparky-codex-models-${process.pid}-${Date.now()}`);
+    mkdirSync(authDirectory, { recursive: true });
+    writeFileSync(
+      join(authDirectory, "auth.json"),
+      JSON.stringify({
+        auth_mode: "chatgpt",
+        tokens: {
+          access_token: "access",
+          refresh_token: "refresh",
+          account_id: "account",
+        },
+      }),
+      "utf8",
+    );
+    try {
+      const result = await discoverSparkyModels({ SPARKY_CODEX_HOME: authDirectory });
+
+      expect(result.configuredProviderCount).toBe(1);
+      expect(result.errors).toEqual([]);
+      expect(result.models.map((model) => model.slug)).toContain("openai-codex/gpt-5.6-sol");
+      expect(result.models.every((model) => model.subProvider === "OpenAI Codex")).toBe(true);
+      expect(
+        result.models[0]?.capabilities?.optionDescriptors?.find(
+          (descriptor) => descriptor.id === "reasoningEffort",
+        ),
+      ).toBeDefined();
+    } finally {
+      rmSync(authDirectory, { recursive: true, force: true });
+    }
+  });
+
   it("fetches and namespaces every configured provider catalog", async () => {
     const requests: Array<{ readonly url: string; readonly headers: Headers }> = [];
     const fetchImplementation = (async (input: string | URL | Request, init?: RequestInit) => {
