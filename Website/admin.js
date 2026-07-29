@@ -383,7 +383,7 @@ async function start() {
   show("dashboard");
   document.getElementById("account-email").textContent = email;
   clerk.mountUserButton(document.getElementById("user-button"), { afterSignOutUrl: "/admin.html" });
-  convexToken = await clerk.session.getToken({ template: "convex" });
+  convexToken = await clerk.session.getToken({ template: "convex", skipCache: true });
   if (!convexToken) throw new Error("Clerk did not return the Convex session token.");
   setupReleaseWorkspace();
   await Promise.all([loadDashboard(), loadPublishedRelease()]);
