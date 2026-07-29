@@ -87,12 +87,11 @@ function setReleaseBusy(busy) {
   document.getElementById("refresh-releases").disabled = busy;
 }
 
-function uploadFileToAws(uploadUrl, file, completedBytes, totalBytes, sha256) {
+function uploadFileToAws(uploadUrl, file, completedBytes, totalBytes) {
   return new Promise((resolve, reject) => {
     const request = new XMLHttpRequest();
     request.open("PUT", uploadUrl);
     request.setRequestHeader("Content-Type", file.type || "application/octet-stream");
-    if (sha256) request.setRequestHeader("x-amz-meta-sha256", sha256);
     request.upload.addEventListener("progress", (event) => {
       if (event.lengthComputable) {
         const uploaded = completedBytes + event.loaded;
@@ -101,7 +100,11 @@ function uploadFileToAws(uploadUrl, file, completedBytes, totalBytes, sha256) {
     });
     request.addEventListener("load", () => {
       if (request.status < 200 || request.status >= 300) {
-        reject(new Error(`AWS rejected ${file.name} (HTTP ${request.status}).`));
+        const xml = request.responseXML;
+        const awsCode = xml?.querySelector("Code")?.textContent?.trim();
+        const requestId = xml?.querySelector("RequestId")?.textContent?.trim();
+        const detail = [awsCode, requestId && `request ${requestId}`].filter(Boolean).join(", ");
+        reject(new Error(`AWS rejected ${file.name} (HTTP ${request.status}${detail ? `: ${detail}` : ""}).`));
         return;
       }
       resolve();
@@ -201,7 +204,7 @@ async function createDraftAndUpload() {
         continue;
       }
       if (!signed.uploadUrl) throw new Error(`AWS did not return an upload URL for ${file.name}.`);
-      await uploadFileToAws(signed.uploadUrl, file, completedBytes, totalBytes, signed.sha256);
+      await uploadFileToAws(signed.uploadUrl, file, completedBytes, totalBytes);
       completedBytes += file.size;
     }
     setReleaseProgress(97, "Verifying AWS objects and switching release feeds...");
