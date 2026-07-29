@@ -286,7 +286,7 @@ function makeReleaseCard(release) {
     const publish = document.createElement("button");
     publish.type = "button";
     publish.className = "text-button publish";
-    publish.textContent = `Retry AWS publish`;
+    publish.textContent = "Verify uploaded files";
     publish.addEventListener("click", () => void publishRelease({
       id: release.id,
       tag: release.version,

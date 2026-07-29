@@ -4,6 +4,7 @@ import {
   HeadObjectCommand,
   PutObjectCommand,
   S3Client,
+  type HeadObjectCommandOutput,
 } from "@aws-sdk/client-s3";
 import { getSignedUrl } from "@aws-sdk/s3-request-presigner";
 import { v } from "convex/values";
@@ -101,10 +102,26 @@ function publicUrl(baseUrl: string, key: string) {
 
 function isMissingObject(error: unknown) {
   if (!error || typeof error !== "object") return false;
-  const candidate = error as { name?: string; $metadata?: { httpStatusCode?: number } };
-  return candidate.name === "NotFound"
-    || candidate.name === "NoSuchKey"
-    || candidate.$metadata?.httpStatusCode === 404;
+  const candidate = error as {
+    name?: string;
+    message?: string;
+    Code?: string;
+    code?: string;
+    constructor?: { name?: string };
+    $metadata?: { httpStatusCode?: number };
+  };
+  const label = [candidate.name, candidate.Code, candidate.code, candidate.message, candidate.constructor?.name]
+    .filter(Boolean)
+    .join(" ");
+  return candidate.$metadata?.httpStatusCode === 404 || /NotFound|NoSuchKey/iu.test(label);
+}
+
+function awsErrorName(error: unknown) {
+  if (!error || typeof error !== "object") return "Unknown AWS error";
+  const candidate = error as { name?: string; message?: string; $metadata?: { requestId?: string } };
+  return [candidate.name, candidate.message, candidate.$metadata?.requestId && `request ${candidate.$metadata.requestId}`]
+    .filter(Boolean)
+    .join(": ") || "Unknown AWS error";
 }
 
 export const createUploadUrl = action({
@@ -168,14 +185,22 @@ export const publish = action({
     }));
 
     await Promise.all(files.map(async (file) => {
-      const object = await client.send(new HeadObjectCommand({ Bucket: bucket, Key: file.awsKey }));
+      let object: HeadObjectCommandOutput;
+      try {
+        object = await client.send(new HeadObjectCommand({ Bucket: bucket, Key: file.awsKey }));
+      } catch (error) {
+        if (isMissingObject(error)) {
+          throw new Error(`AWS upload is missing for ${file.platform}/${file.name}. Reselect all release files and run Update all platforms again.`);
+        }
+        throw new Error(`AWS could not verify ${file.platform}/${file.name}: ${awsErrorName(error)}.`);
+      }
       if (object.ContentLength !== file.size) {
-        throw new Error(`AWS upload size mismatch for ${file.name}.`);
+        throw new Error(`AWS upload size mismatch for ${file.platform}/${file.name}.`);
       }
       const expectedSha256 = file.sha256?.toLowerCase();
       const uploadedSha256 = object.Metadata?.sha256?.toLowerCase();
       if (expectedSha256 && uploadedSha256 !== expectedSha256) {
-        throw new Error(`AWS checksum mismatch for ${file.name}.`);
+        throw new Error(`AWS checksum mismatch for ${file.platform}/${file.name}.`);
       }
     }));
 
