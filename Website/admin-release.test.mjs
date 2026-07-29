@@ -5,6 +5,7 @@ import { test } from "node:test";
 const html = await readFile(new URL("./admin.html", import.meta.url), "utf8");
 const script = await readFile(new URL("./admin.js", import.meta.url), "utf8");
 const awsSigner = await readFile(new URL("../sparky-analytics-admin/convex/awsReleases.ts", import.meta.url), "utf8");
+const releaseBackend = await readFile(new URL("../sparky-analytics-admin/convex/releases.ts", import.meta.url), "utf8");
 
 test("Analytics exposes one all-platform Update action", () => {
   assert.match(html, /id="analytics-update-button"[^>]*>Update all apps</u);
@@ -30,6 +31,14 @@ test("AWS browser uploads use unsigned payloads without an empty-body checksum",
   assert.match(awsSigner, /requestChecksumCalculation:\s*"WHEN_REQUIRED"/u);
   assert.doesNotMatch(script, /setRequestHeader\("x-amz-meta-sha256"/u);
   assert.match(script, /request\.responseXML/u);
+});
+
+test("failed AWS drafts can be resumed without a misleading publish retry", () => {
+  assert.match(releaseBackend, /existing\.status !== "draft"/u);
+  assert.match(releaseBackend, /ctx\.db\.patch\(existing\._id, draft\)/u);
+  assert.match(awsSigner, /AWS upload is missing for \$\{file\.platform\}\/\$\{file\.name\}/u);
+  assert.match(script, /Verify uploaded files/u);
+  assert.doesNotMatch(script, /Retry AWS publish/u);
 });
 
 test("redesigned Docs and Changelog survive a production build", async () => {

@@ -185,15 +185,22 @@ export const createDraft = mutation({
     if (!changelog || changelog.length > MAX_CHANGELOG_LENGTH) throw new Error("Add a changelog under 50,000 characters.");
     validateMetadata(args.files, args.channel);
     const existing = await ctx.db.query("releases").withIndex("by_tag", (q) => q.eq("tag", tag)).unique();
-    if (existing) throw new Error("That version tag already exists.");
-    const id = await ctx.db.insert("releases", {
-      tag,
+    const draft = {
       name: args.name.trim() || `Sparky ${tag}`,
       channel: args.channel,
-      status: "draft",
+      status: "draft" as const,
       changelog,
       createdAt: Date.now(),
       files: args.files.map((file) => ({ ...file, uploaded: false, chunks: [] })),
+    };
+    if (existing) {
+      if (existing.status !== "draft") throw new Error("That version is already published.");
+      await ctx.db.patch(existing._id, draft);
+      return { id: existing._id, tag, channel: args.channel };
+    }
+    const id = await ctx.db.insert("releases", {
+      tag,
+      ...draft,
     });
     return { id, tag, channel: args.channel };
   },
