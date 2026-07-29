@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { readFile } from "node:fs/promises";
+import { access, readFile, stat } from "node:fs/promises";
 import { test } from "node:test";
 
 const html = await readFile(new URL("./admin.html", import.meta.url), "utf8");
@@ -23,4 +23,25 @@ test("stable releases require Windows, Apple Silicon, and Intel bundles", () => 
   assert.match(script, /sha256File/u);
   assert.match(script, /signed\.alreadyUploaded/u);
   assert.doesNotMatch(html, /Convex File Storage/u);
+});
+
+test("redesigned Docs and Changelog survive a production build", async () => {
+  const dist = new URL("./dist/", import.meta.url);
+  const styles = await readFile(new URL("styles.css", dist), "utf8");
+  const changelog = await readFile(new URL("changelog.html", dist), "utf8");
+  const docs = await readFile(new URL("docs/overview.html", dist), "utf8");
+
+  assert.match(styles, /Shared pages from the current Sparky redesign/u);
+  assert.match(styles, /\.docs-layout/u);
+  assert.match(styles, /\.cl-entry/u);
+  assert.doesNotMatch(changelog, /legacy-pages/u);
+  assert.doesNotMatch(docs, /legacy-pages/u);
+  assert.match(changelog, /\/assets\/[^"]+\.css/u);
+  assert.match(docs, /\/assets\/[^"]+\.css/u);
+
+  for (const name of ["styles.css", "script.js", "changelog.js", "logo.svg", "hero-iridescent.png"]) {
+    const file = new URL(name, dist);
+    await access(file);
+    assert.ok((await stat(file)).size > 0, `${name} is empty`);
+  }
 });

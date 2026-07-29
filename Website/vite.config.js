@@ -12,27 +12,19 @@ const docsPages = readdirSync(docsRoot)
   .filter((name) => name.endsWith(".html"))
   .map((name) => [`docs-${basename(name, ".html")}`, resolve(docsRoot, name)]);
 
-const readAsset = (name) => readFileSync(resolve(root, name));
-
-const legacyPageAssetCompatibility = () => ({
-  name: "sparky-legacy-page-asset-compatibility",
+const stablePageAssets = () => ({
+  name: "sparky-stable-page-assets",
   apply: "build",
   generateBundle() {
-    const compatibleStyles = Buffer.concat([
-      readAsset("styles.css"),
-      Buffer.from("\n"),
-      readAsset("legacy-pages.css"),
-    ]);
-    for (const [fileName, source] of [
-      ["styles.css", compatibleStyles],
-      ["legacy-pages.css", readAsset("legacy-pages.css")],
-      ["changelog.css", readAsset("changelog.css")],
-      ["script.js", readAsset("script.js")],
-      ["changelog.js", readAsset("changelog.js")],
-      ["logo.svg", readAsset("logo.svg")],
-      ["hero-iridescent.png", readAsset("hero-iridescent.png")],
+    for (const name of [
+      "styles.css",
+      "changelog.css",
+      "script.js",
+      "changelog.js",
+      "logo.svg",
+      "hero-iridescent.png",
     ]) {
-      this.emitFile({ type: "asset", fileName, source });
+      this.emitFile({ type: "asset", fileName: name, source: readFileSync(resolve(root, name)) });
     }
   },
 });
@@ -41,7 +33,7 @@ export default defineConfig(({ mode }) => {
   const env = loadEnv(mode, root, "");
   return {
     plugins: [
-      legacyPageAssetCompatibility(),
+      stablePageAssets(),
       {
         name: "sparky-analytics",
         transformIndexHtml: {

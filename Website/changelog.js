@@ -38,8 +38,10 @@ async function loadChangelog() {
       const meta = document.createElement("div");
       meta.className = "cl-meta";
       const tag = document.createElement("span");
+      tag.className = "cl-version";
       tag.textContent = release.version;
       const date = document.createElement("time");
+      date.className = "cl-date";
       date.textContent = release.publishedAt
         ? new Date(release.publishedAt).toLocaleDateString("en", { year: "numeric", month: "long", day: "numeric" })
         : "Published release";
@@ -48,8 +50,9 @@ async function loadChangelog() {
       heading.textContent = release.name;
       const body = document.createElement("div");
       body.className = "cl-body";
+      body.append(heading);
       body.append(renderChangelog(release.changelog));
-      article.append(meta, heading, body);
+      article.append(meta, body);
       return article;
     }));
     if (!published.length) list.innerHTML = '<p class="cl-loading">No published release notes yet.</p>';
