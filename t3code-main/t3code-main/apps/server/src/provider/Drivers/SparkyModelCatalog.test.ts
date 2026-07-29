@@ -1,8 +1,8 @@
 // @effect-diagnostics nodeBuiltinImport:off globalDate:off
 import { describe, expect, it } from "vite-plus/test";
-import { mkdirSync, rmSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
-import { tmpdir } from "node:os";
+import * as NodeFS from "node:fs";
+import * as NodeOS from "node:os";
+import * as NodePath from "node:path";
 
 import { discoverSparkyModels } from "./SparkyModelCatalog.ts";
 
@@ -15,10 +15,13 @@ function jsonResponse(value: unknown, status = 200): Response {
 
 describe("discoverSparkyModels", () => {
   it("adds ChatGPT Codex subscription models when the native auth file exists", async () => {
-    const authDirectory = join(tmpdir(), `sparky-codex-models-${process.pid}-${Date.now()}`);
-    mkdirSync(authDirectory, { recursive: true });
-    writeFileSync(
-      join(authDirectory, "auth.json"),
+    const authDirectory = NodePath.join(
+      NodeOS.tmpdir(),
+      `sparky-codex-models-${process.pid}-${Date.now()}`,
+    );
+    NodeFS.mkdirSync(authDirectory, { recursive: true });
+    NodeFS.writeFileSync(
+      NodePath.join(authDirectory, "auth.json"),
       JSON.stringify({
         auth_mode: "chatgpt",
         tokens: {
@@ -42,7 +45,7 @@ describe("discoverSparkyModels", () => {
         ),
       ).toBeDefined();
     } finally {
-      rmSync(authDirectory, { recursive: true, force: true });
+      NodeFS.rmSync(authDirectory, { recursive: true, force: true });
     }
   });
 

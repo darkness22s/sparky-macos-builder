@@ -1,13 +1,14 @@
-import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
-import { createReadStream, existsSync } from "node:fs";
-import { mkdir, rename, writeFile } from "node:fs/promises";
-import { createServer } from "node:http";
-import { extname, join } from "node:path";
-import { fileURLToPath } from "node:url";
+import * as NodeCrypto from "node:crypto";
+import * as NodeFS from "node:fs";
+import * as NodeFSP from "node:fs/promises";
+import * as NodeHttp from "node:http";
+import * as NodePath from "node:path";
+import * as NodeURL from "node:url";
 
-const portalRoot = fileURLToPath(new URL(".", import.meta.url));
-const publicRoot = join(portalRoot, "public");
-const releaseRoot = process.env.SPARKY_UPDATE_RELEASE_DIR?.trim() || join(portalRoot, "releases");
+const portalRoot = NodeURL.fileURLToPath(new URL(".", import.meta.url));
+const publicRoot = NodePath.join(portalRoot, "public");
+const releaseRoot =
+  process.env.SPARKY_UPDATE_RELEASE_DIR?.trim() || NodePath.join(portalRoot, "releases");
 const host = process.env.SPARKY_UPDATE_PORTAL_HOST?.trim() || "127.0.0.1";
 const port = Number(process.env.SPARKY_UPDATE_PORTAL_PORT || "4178");
 const founderToken = process.env.SPARKY_FOUNDER_TOKEN?.trim();
@@ -18,7 +19,7 @@ if (!founderToken || founderToken.length < 24) {
   throw new Error("SPARKY_FOUNDER_TOKEN must be set to a private value of at least 24 characters.");
 }
 
-await mkdir(releaseRoot, { recursive: true });
+await NodeFSP.mkdir(releaseRoot, { recursive: true });
 
 function json(response, status, body, headers = {}) {
   response.writeHead(status, {
@@ -33,7 +34,7 @@ function json(response, status, body, headers = {}) {
 function secureEqual(left, right) {
   const a = Buffer.from(left);
   const b = Buffer.from(right);
-  return a.length === b.length && timingSafeEqual(a, b);
+  return a.length === b.length && NodeCrypto.timingSafeEqual(a, b);
 }
 
 function sessionId(request) {
@@ -73,7 +74,7 @@ function safeVersion(value) {
 }
 
 function serveFile(response, path, contentType, cacheControl = "no-store") {
-  if (!existsSync(path)) {
+  if (!NodeFS.existsSync(path)) {
     json(response, 404, { error: "Not found" });
     return;
   }
@@ -82,15 +83,15 @@ function serveFile(response, path, contentType, cacheControl = "no-store") {
     "cache-control": cacheControl,
     "x-content-type-options": "nosniff",
   });
-  createReadStream(path).pipe(response);
+  NodeFS.createReadStream(path).pipe(response);
 }
 
-const server = createServer(async (request, response) => {
+const server = NodeHttp.createServer(async (request, response) => {
   try {
     const url = new URL(request.url || "/", `http://${request.headers.host || host}`);
 
     if (request.method === "GET" && url.pathname === "/") {
-      serveFile(response, join(publicRoot, "index.html"), "text/html; charset=utf-8");
+      serveFile(response, NodePath.join(publicRoot, "index.html"), "text/html; charset=utf-8");
       return;
     }
     if (request.method === "GET" && url.pathname === "/api/session") {
@@ -103,7 +104,7 @@ const server = createServer(async (request, response) => {
         json(response, 401, { error: "Invalid founder token." });
         return;
       }
-      const id = randomBytes(32).toString("base64url");
+      const id = NodeCrypto.randomBytes(32).toString("base64url");
       sessions.set(id, Date.now() + 8 * 60 * 60 * 1000);
       json(response, 200, { ok: true }, {
         "set-cookie": `sparky_founder=${id}; HttpOnly; SameSite=Strict; Path=/; Max-Age=28800`,
@@ -134,11 +135,14 @@ const server = createServer(async (request, response) => {
         json(response, 400, { error: "Installer is empty." });
         return;
       }
-      const digest = createHash("sha512").update(installer).digest("base64");
-      const temporaryPath = join(releaseRoot, `${name}.${randomBytes(6).toString("hex")}.tmp`);
-      const installerPath = join(releaseRoot, name);
-      await writeFile(temporaryPath, installer, { flag: "wx" });
-      await rename(temporaryPath, installerPath);
+      const digest = NodeCrypto.createHash("sha512").update(installer).digest("base64");
+      const temporaryPath = NodePath.join(
+        releaseRoot,
+        `${name}.${NodeCrypto.randomBytes(6).toString("hex")}.tmp`,
+      );
+      const installerPath = NodePath.join(releaseRoot, name);
+      await NodeFSP.writeFile(temporaryPath, installer, { flag: "wx" });
+      await NodeFSP.rename(temporaryPath, installerPath);
       const manifest = [
         `version: ${version}`,
         `files:`,
@@ -150,12 +154,16 @@ const server = createServer(async (request, response) => {
         `releaseDate: ${new Date().toISOString()}`,
         "",
       ].join("\n");
-      await writeFile(join(releaseRoot, "latest.yml"), manifest, "utf8");
+      await NodeFSP.writeFile(NodePath.join(releaseRoot, "latest.yml"), manifest, "utf8");
       json(response, 201, { version, name, size: installer.length, sha512: digest });
       return;
     }
     if (request.method === "GET" && url.pathname === "/updates/latest.yml") {
-      serveFile(response, join(releaseRoot, "latest.yml"), "text/yaml; charset=utf-8");
+      serveFile(
+        response,
+        NodePath.join(releaseRoot, "latest.yml"),
+        "text/yaml; charset=utf-8",
+      );
       return;
     }
     if (request.method === "GET" && url.pathname.startsWith("/updates/")) {
@@ -164,7 +172,12 @@ const server = createServer(async (request, response) => {
         json(response, 404, { error: "Not found" });
         return;
       }
-      serveFile(response, join(releaseRoot, name), "application/vnd.microsoft.portable-executable", "public, max-age=31536000, immutable");
+      serveFile(
+        response,
+        NodePath.join(releaseRoot, name),
+        "application/vnd.microsoft.portable-executable",
+        "public, max-age=31536000, immutable",
+      );
       return;
     }
 

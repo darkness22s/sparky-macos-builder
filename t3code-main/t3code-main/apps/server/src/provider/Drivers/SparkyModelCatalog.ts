@@ -1,8 +1,8 @@
 // @effect-diagnostics nodeBuiltinImport:off
 import type { ServerProviderModel } from "@t3tools/contracts";
 import { createModelCapabilities } from "@t3tools/shared/model";
-import { readFileSync } from "node:fs";
-import { join } from "node:path";
+import * as NodeFS from "node:fs";
+import * as NodePath from "node:path";
 
 type FetchImplementation = typeof globalThis.fetch;
 
@@ -49,11 +49,11 @@ function hasCodexAuthentication(environment: NodeJS.ProcessEnv): boolean {
   const authDirectory =
     environment.SPARKY_CODEX_HOME?.trim() ||
     environment.CODEX_HOME?.trim() ||
-    (environmentHome ? join(environmentHome, ".codex") : undefined);
+    (environmentHome ? NodePath.join(environmentHome, ".codex") : undefined);
   if (!authDirectory) return false;
   try {
     const credentials: unknown = JSON.parse(
-      readFileSync(join(authDirectory, "auth.json"), "utf8"),
+      NodeFS.readFileSync(NodePath.join(authDirectory, "auth.json"), "utf8"),
     );
     return (
       isRecord(credentials) &&

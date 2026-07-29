@@ -6,7 +6,7 @@ import { FetchHttpClient, HttpClient, HttpClientRequest } from "effect/unstable/
 import { readDesktopPrimaryBearerToken } from "./desktopAuth";
 import { resolvePrimaryEnvironmentHttpUrl } from "./target";
 
-function isSameOriginBrowserPrimary(): boolean {
+export function isSameOriginBrowserPrimary(): boolean {
   if (
     typeof window === "undefined" ||
     window.desktopBridge !== undefined ||
@@ -17,6 +17,31 @@ function isSameOriginBrowserPrimary(): boolean {
   }
 
   return new URL(resolvePrimaryEnvironmentHttpUrl("/")).origin === window.location.origin;
+}
+
+/**
+ * Fetch a raw primary-environment route with the same authentication and
+ * credential policy as the Effect HTTP client used by the rest of the app.
+ */
+export async function fetchPrimaryEnvironment(
+  input: RequestInfo | URL,
+  init: RequestInit = {},
+): Promise<Response> {
+  const sameOriginBrowserPrimary = isSameOriginBrowserPrimary();
+  const headers = new Headers(init.headers);
+
+  if (!sameOriginBrowserPrimary && !headers.has("authorization")) {
+    const bearerToken = await readDesktopPrimaryBearerToken();
+    if (bearerToken) {
+      headers.set("authorization", `Bearer ${bearerToken}`);
+    }
+  }
+
+  return globalThis.fetch(input, {
+    ...init,
+    headers,
+    credentials: sameOriginBrowserPrimary ? "include" : "omit",
+  });
 }
 
 function withPrimaryBearerToken(client: HttpClient.HttpClient): HttpClient.HttpClient {

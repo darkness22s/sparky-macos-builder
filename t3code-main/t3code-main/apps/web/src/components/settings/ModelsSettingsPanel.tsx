@@ -13,6 +13,7 @@ import {
 } from "@t3tools/contracts";
 
 import { usePrimarySettings, useUpdatePrimarySettings } from "../../hooks/useSettings";
+import { fetchPrimaryEnvironment } from "../../environments/primary/httpLayer";
 import { resolvePrimaryEnvironmentHttpUrl } from "../../environments/primary/target";
 import { ClaudeAI, Gemini, OpenAI, OpenCodeIcon } from "../Icons";
 import { Button } from "../ui/button";
@@ -34,9 +35,8 @@ async function codexAuthRequest(path = "", method = "GET"): Promise<CodexAuthSta
   const requestUrl = resolvePrimaryEnvironmentHttpUrl(`${CODEX_AUTH_PATH}${path}`);
   let response: Response;
   try {
-    response = await fetch(requestUrl, {
+    response = await fetchPrimaryEnvironment(requestUrl, {
       method,
-      credentials: "include",
       signal: AbortSignal.timeout(path === "/login" ? 15 * 60_000 : 20_000),
     });
   } catch (cause) {

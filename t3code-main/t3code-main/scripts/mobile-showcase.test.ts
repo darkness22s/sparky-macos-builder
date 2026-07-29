@@ -1,4 +1,6 @@
+// @effect-diagnostics nodeBuiltinImport:off
 import { assert, it } from "@effect/vitest";
+import * as NodePath from "node:path";
 import { PNG } from "pngjs";
 
 import showcaseConfig, {
@@ -147,8 +149,8 @@ it("expands both appearances into independent upload-ready directories", () => {
       directory: showcaseCaptureDirectory("/captures", capture),
     })),
     [
-      { appearance: "light", directory: "/captures/apple/iphone-test/light" },
-      { appearance: "dark", directory: "/captures/apple/iphone-test/dark" },
+      { appearance: "light", directory: NodePath.join("/captures", "apple/iphone-test", "light") },
+      { appearance: "dark", directory: NodePath.join("/captures", "apple/iphone-test", "dark") },
     ],
   );
 });

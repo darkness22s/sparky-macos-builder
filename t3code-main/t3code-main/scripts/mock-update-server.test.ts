@@ -1,5 +1,8 @@
+// @effect-diagnostics nodeBuiltinImport:off
 import { NodeHttpServer, NodeServices } from "@effect/platform-node";
 import { assert, it } from "@effect/vitest";
+import * as NodeFS from "node:fs";
+import * as NodeProcess from "node:process";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
@@ -83,13 +86,13 @@ it.layer(NodeServices.layer)("mock-update-server", (it) => {
         prefix: "mock-update-server-outside-",
       });
       const rootRealPath = yield* fileSystem.realPath(root);
-      const outsideFile = path.join(outside, "outside.yml");
       const linksDir = path.join(root, "links");
-      const symlinkPath = path.join(linksDir, "outside.yml");
+      const outsideFile = path.join(outside, "outside.yml");
 
       yield* fileSystem.writeFileString(outsideFile, "version: outside\n");
-      yield* fileSystem.makeDirectory(linksDir, { recursive: true });
-      yield* fileSystem.symlink(outsideFile, symlinkPath);
+      yield* Effect.sync(() =>
+        NodeFS.symlinkSync(outside, linksDir, NodeProcess.platform === "win32" ? "junction" : "dir"),
+      );
 
       yield* withMockUpdateServer(
         rootRealPath,

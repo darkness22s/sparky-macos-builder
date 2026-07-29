@@ -1,5 +1,5 @@
 // @effect-diagnostics nodeBuiltinImport:off globalDate:off globalDateInEffect:off
-import { existsSync } from "node:fs";
+import * as NodeFS from "node:fs";
 
 import {
   ProviderDriverKind,
@@ -24,6 +24,7 @@ import {
 import { makeSparkyAdapter, runSparkyTextGeneration } from "../Layers/SparkyAdapter.ts";
 import { discoverSparkyModels, type SparkyModelDiscovery } from "./SparkyModelCatalog.ts";
 import { ServerSettingsService } from "../../serverSettings.ts";
+import packageJson from "../../../package.json" with { type: "json" };
 
 const DRIVER_KIND = ProviderDriverKind.make("sparky");
 
@@ -65,7 +66,7 @@ function makeSnapshot(input: {
     requiresNewThreadForModelChange: false,
     enabled: input.enabled,
     installed: input.binaryInstalled,
-    version: "0.1.0",
+    version: packageJson.version,
     status: !input.enabled
       ? "disabled"
       : !input.binaryInstalled
@@ -195,7 +196,9 @@ export const SparkyDriver: ProviderDriver<SparkySettings, ServerSettingsService>
         instanceId,
       });
       const binaryInstalled =
-        !binaryPath.includes("/") && !binaryPath.includes("\\") ? true : existsSync(binaryPath);
+        !binaryPath.includes("/") && !binaryPath.includes("\\")
+          ? true
+          : NodeFS.existsSync(binaryPath);
       const loadSnapshot = Effect.promise(() => discoverSparkyModels(processEnvironment)).pipe(
         Effect.map((discovery) =>
           makeSnapshot({

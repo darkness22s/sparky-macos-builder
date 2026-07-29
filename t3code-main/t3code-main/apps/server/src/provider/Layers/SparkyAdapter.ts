@@ -1,8 +1,8 @@
 // @effect-diagnostics nodeBuiltinImport:off globalDate:off globalDateInEffect:off
-import { spawn, execSync } from "node:child_process";
-import { createHash, randomUUID } from "node:crypto";
-import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import * as NodeChildProcess from "node:child_process";
+import * as NodeCrypto from "node:crypto";
+import * as NodeFS from "node:fs";
+import * as NodePath from "node:path";
 
 import {
   EventId,
@@ -88,7 +88,7 @@ interface SessionState {
   nextTurn: number;
 }
 
-type SparkyChildProcess = ReturnType<typeof spawn>;
+type SparkyChildProcess = ReturnType<typeof NodeChildProcess.spawn>;
 
 export function makeSparkyStreamDecoder(callbacks: SparkyStreamCallbacks = {}) {
   let stdoutBuffer = "";
@@ -193,7 +193,7 @@ export function makeSparkyStreamDecoder(callbacks: SparkyStreamCallbacks = {}) {
 
 export function makeSparkyAssistantSegmenter(
   callbacks: SparkyAssistantSegmentCallbacks,
-  makeSegmentId: () => string = randomUUID,
+  makeSegmentId: () => string = NodeCrypto.randomUUID,
 ) {
   let activeSegment: { readonly id: string; text: string } | undefined;
   let sawText = false;
@@ -313,22 +313,22 @@ const SPARKY_SESSION_ID_PATTERN =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 
 function sparkySessionFile(cwd: string, sessionId: string): string {
-  return join(cwd, ".sparky", "sessions", `${sessionId}.jsonl`);
+  return NodePath.join(cwd, ".sparky", "sessions", `${sessionId}.jsonl`);
 }
 
 function usableSparkySessionId(cwd: string, value: unknown): string | undefined {
   if (typeof value !== "string" || !SPARKY_SESSION_ID_PATTERN.test(value)) return undefined;
-  return existsSync(sparkySessionFile(cwd, value)) ? value : undefined;
+  return NodeFS.existsSync(sparkySessionFile(cwd, value)) ? value : undefined;
 }
 
 function sessionBindingFile(cwd: string, threadId: string): string {
-  const bindingId = createHash("sha256").update(threadId).digest("hex");
-  return join(cwd, ".sparky", "t3-sessions", `${bindingId}.json`);
+  const bindingId = NodeCrypto.createHash("sha256").update(threadId).digest("hex");
+  return NodePath.join(cwd, ".sparky", "t3-sessions", `${bindingId}.json`);
 }
 
 export function readSparkySessionBinding(cwd: string, threadId: string): string | undefined {
   try {
-    const parsed = JSON.parse(readFileSync(sessionBindingFile(cwd, threadId), "utf8")) as {
+    const parsed = JSON.parse(NodeFS.readFileSync(sessionBindingFile(cwd, threadId), "utf8")) as {
       version?: unknown;
       threadId?: unknown;
       sparkySessionId?: unknown;
@@ -342,15 +342,15 @@ export function readSparkySessionBinding(cwd: string, threadId: string): string 
 
 /** Ensure .sparky/ is gitignored and remove from git index if already tracked. */
 function ensureGitignoreAndUntrack(cwd: string): void {
-  const gitignorePath = join(cwd, ".gitignore");
+  const gitignorePath = NodePath.join(cwd, ".gitignore");
   const sparkyEntry = "/.sparky/";
 
   let content: string;
   try {
-    content = readFileSync(gitignorePath, "utf8");
+    content = NodeFS.readFileSync(gitignorePath, "utf8");
   } catch {
     // No .gitignore yet — create one.
-    writeFileSync(gitignorePath, `${sparkyEntry}\n`, "utf8");
+    NodeFS.writeFileSync(gitignorePath, `${sparkyEntry}\n`, "utf8");
     return;
   }
 
@@ -365,13 +365,16 @@ function ensureGitignoreAndUntrack(cwd: string): void {
   });
 
   if (!hasEntry) {
-    writeFileSync(gitignorePath, `${content.trimEnd()}\n${sparkyEntry}\n`, "utf8");
+    NodeFS.writeFileSync(gitignorePath, `${content.trimEnd()}\n${sparkyEntry}\n`, "utf8");
   }
 
   // If .sparky/ was already tracked, remove it from the git index so the
   // gitignore entry takes effect and session files stop polluting diffs.
   try {
-    execSync("git rm --cached -r --quiet .sparky/", { cwd, stdio: "ignore" });
+    NodeChildProcess.execSync("git rm --cached -r --quiet .sparky/", {
+      cwd,
+      stdio: "ignore",
+    });
   } catch {
     // Either not a git repo, or .sparky/ wasn't tracked — both fine.
   }
@@ -381,17 +384,17 @@ export function writeSparkySessionBinding(cwd: string, threadId: string, session
   if (!usableSparkySessionId(cwd, sessionId)) {
     throw new Error(`Cannot bind missing Sparky session '${sessionId}'.`);
   }
-  const bindingDirectory = join(cwd, ".sparky", "t3-sessions");
+  const bindingDirectory = NodePath.join(cwd, ".sparky", "t3-sessions");
   const bindingFile = sessionBindingFile(cwd, threadId);
-  mkdirSync(bindingDirectory, { recursive: true });
+  NodeFS.mkdirSync(bindingDirectory, { recursive: true });
   ensureGitignoreAndUntrack(cwd);
-  const temporaryFile = `${bindingFile}.${process.pid}.${randomUUID()}.tmp`;
-  writeFileSync(
+  const temporaryFile = `${bindingFile}.${process.pid}.${NodeCrypto.randomUUID()}.tmp`;
+  NodeFS.writeFileSync(
     temporaryFile,
     `${JSON.stringify({ version: 1, threadId, sparkySessionId: sessionId })}\n`,
     "utf8",
   );
-  renameSync(temporaryFile, bindingFile);
+  NodeFS.renameSync(temporaryFile, bindingFile);
 }
 
 function sessionIdFromResumeCursor(
@@ -465,7 +468,7 @@ function runSparky(input: {
       new Promise<SparkyProcessResult>((resolve, reject) => {
         const args = makeSparkyProcessArgs(input);
 
-        const child = spawn(input.binaryPath, args, {
+        const child = NodeChildProcess.spawn(input.binaryPath, args, {
           cwd: input.cwd,
           env: input.environment,
           windowsHide: true,
@@ -530,7 +533,7 @@ export const makeSparkyAdapter = (options: SparkyAdapterOptions) =>
     const activeFibers = new Map<string, Fiber.Fiber<void>>();
 
     const stamp = (threadId: ThreadId, turnId?: TurnId) => ({
-      eventId: EventId.make(randomUUID()),
+      eventId: EventId.make(NodeCrypto.randomUUID()),
       provider: PROVIDER,
       providerInstanceId: options.instanceId,
       threadId,
@@ -872,7 +875,7 @@ export const makeSparkyAdapter = (options: SparkyAdapterOptions) =>
             ? getModelSelectionStringOptionValue(input.modelSelection, "reasoningEffort")
             : undefined;
           state.nextTurn += 1;
-          const turnId = TurnId.make(`sparky-${state.nextTurn}-${randomUUID()}`);
+          const turnId = TurnId.make(`sparky-${state.nextTurn}-${NodeCrypto.randomUUID()}`);
           state.session = {
             ...state.session,
             status: "running",

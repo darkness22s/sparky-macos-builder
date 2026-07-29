@@ -1,7 +1,7 @@
 // @effect-diagnostics nodeBuiltinImport:off
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
+import * as NodeFS from "node:fs";
+import * as NodeOS from "node:os";
+import * as NodePath from "node:path";
 
 import { describe, expect, it } from "vite-plus/test";
 
@@ -209,14 +209,20 @@ describe("Sparky session continuity", () => {
   });
 
   it("persists separate thread bindings and restores them after adapter restart", () => {
-    const cwd = mkdtempSync(join(tmpdir(), "sparky-session-binding-"));
+    const cwd = NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "sparky-session-binding-"));
     const firstSession = "11111111-1111-4111-8111-111111111111";
     const secondSession = "22222222-2222-4222-8222-222222222222";
     try {
-      const sessionsDirectory = join(cwd, ".sparky", "sessions");
-      mkdirSync(sessionsDirectory, { recursive: true });
-      writeFileSync(join(sessionsDirectory, `${firstSession}.jsonl`), "session one\n");
-      writeFileSync(join(sessionsDirectory, `${secondSession}.jsonl`), "session two\n");
+      const sessionsDirectory = NodePath.join(cwd, ".sparky", "sessions");
+      NodeFS.mkdirSync(sessionsDirectory, { recursive: true });
+      NodeFS.writeFileSync(
+        NodePath.join(sessionsDirectory, `${firstSession}.jsonl`),
+        "session one\n",
+      );
+      NodeFS.writeFileSync(
+        NodePath.join(sessionsDirectory, `${secondSession}.jsonl`),
+        "session two\n",
+      );
 
       writeSparkySessionBinding(cwd, "thread-one", firstSession);
       writeSparkySessionBinding(cwd, "thread-two", secondSession);
@@ -225,7 +231,7 @@ describe("Sparky session continuity", () => {
       expect(readSparkySessionBinding(cwd, "thread-two")).toBe(secondSession);
       expect(readSparkySessionBinding(cwd, "thread-three")).toBeUndefined();
     } finally {
-      rmSync(cwd, { recursive: true, force: true });
+      NodeFS.rmSync(cwd, { recursive: true, force: true });
     }
   });
 });

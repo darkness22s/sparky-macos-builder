@@ -1,6 +1,6 @@
 // @effect-diagnostics nodeBuiltinImport:off
 import Mime from "@effect/platform-node/Mime";
-import { spawn } from "node:child_process";
+import * as NodeChildProcess from "node:child_process";
 import {
   AuthOrchestrationOperateScope,
   AuthOrchestrationReadScope,
@@ -118,7 +118,7 @@ const runSparkyCodexAuthCommand = (argument: string) =>
     try: () =>
       new Promise<SparkyCodexAuthStatus>((resolve, reject) => {
         const binaryPath = process.env.SPARKY_BINARY_PATH?.trim() || "sparky";
-        const child = spawn(binaryPath, [argument], {
+        const child = NodeChildProcess.spawn(binaryPath, [argument], {
           env: process.env,
           windowsHide: true,
           shell: false,

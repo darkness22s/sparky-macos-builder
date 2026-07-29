@@ -125,12 +125,17 @@ describe("DesktopEnvironment", () => {
   it.effect("ignores a development server URL in packaged builds", () =>
     Effect.gen(function* () {
       const environment = yield* makeEnvironment(
-        { isPackaged: true },
+        { isPackaged: true, appVersion: "1.0.0" },
         { VITE_DEV_SERVER_URL: "http://localhost:5173" },
       );
 
       assert.equal(environment.isDevelopment, false);
       assert.deepEqual(environment.devServerUrl, Option.none());
+      assert.deepEqual(environment.branding, {
+        baseName: "Sparky",
+        stageLabel: "Latest",
+        displayName: "Sparky",
+      });
     }),
   );
 

@@ -106,7 +106,7 @@ impl CodexProvider {
                 .header("originator", "sparky")
                 .header("OpenAI-Beta", "responses=experimental")
                 .header("Accept", "text/event-stream")
-                .header("User-Agent", "sparky-rust/0.1.0")
+                .header("User-Agent", concat!("sparky-rust/", env!("CARGO_PKG_VERSION")))
                 .json(&request_body)
                 .send()
                 .await;

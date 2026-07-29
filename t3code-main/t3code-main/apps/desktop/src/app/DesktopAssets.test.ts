@@ -1,5 +1,7 @@
+// @effect-diagnostics nodeBuiltinImport:off
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, describe, it } from "@effect/vitest";
+import * as NodePath from "node:path";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
@@ -25,7 +27,7 @@ describe("DesktopAssets", () => {
   it.effect("preserves the failed asset candidate and filesystem cause", () =>
     Effect.gen(function* () {
       const fileName = "custom.bin";
-      const candidatePath = "/repo/apps/desktop/resources/custom.bin";
+      const candidatePath = NodePath.join("/repo/apps/desktop", "resources", "custom.bin");
       const cause = PlatformError.systemError({
         _tag: "PermissionDenied",
         module: "FileSystem",

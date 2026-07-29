@@ -1,5 +1,4 @@
 import * as Context from "effect/Context";
-import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
 import * as Layer from "effect/Layer";
@@ -758,12 +757,6 @@ export const make = Effect.gen(function* () {
     handleBackendReady: Effect.fn("desktop.window.handleBackendReady")(function* (httpBaseUrl) {
       yield* Ref.set(backendReadyRef, true);
       yield* logWindowInfo("backend ready", { source: "http", url: httpBaseUrl.href });
-      // Brief stabilization window: the backend was confirmed ready by the main
-      // process readiness probe, but creating the window + loading the renderer
-      // adds ~100-500ms before the React app sends its first connection request.
-      // A small delay here reduces the chance the renderer sees a transient
-      // connection refusal during that gap and flashes "Failed to connect."
-      yield* Effect.sleep(Duration.millis(250));
       yield* createMainIfBackendReady;
     }),
     handleBackendNotReady: Ref.set(backendReadyRef, false).pipe(

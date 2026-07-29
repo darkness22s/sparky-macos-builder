@@ -206,7 +206,11 @@ async fn refresh_managed_auth() -> anyhow::Result<()> {
             "method": "initialize",
             "id": 1,
             "params": {
-                "clientInfo": { "name": "sparky", "title": "Sparky", "version": "0.1.0" },
+                "clientInfo": {
+                    "name": "sparky",
+                    "title": "Sparky",
+                    "version": env!("CARGO_PKG_VERSION")
+                },
                 "capabilities": { "experimentalApi": true }
             }
         }),

@@ -1095,11 +1095,12 @@ function generateMacIconSet(
 ) {
   return Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem;
+    const hostPlatform = yield* HostProcessPlatform;
     const iconsetDir = path.join(tmpRoot, "icon.iconset");
     yield* fs.makeDirectory(iconsetDir, { recursive: true });
 
     // Use sips on macOS, Python PIL on other platforms.
-    const trySips = yield* Effect.sync(() => process.platform === "darwin");
+    const trySips = hostPlatform === "darwin";
 
     const iconSizes = [16, 32, 128, 256, 512] as const;
     for (const size of iconSizes) {
@@ -1152,6 +1153,7 @@ function stageMacIcons(
   return Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem;
     const path = yield* Path.Path;
+    const hostPlatform = yield* HostProcessPlatform;
     if (!(yield* fs.exists(sourcePng))) {
       return yield* new DesktopIconSourceMissingError({
         platform: "mac",
@@ -1168,7 +1170,7 @@ function stageMacIcons(
     const prebuiltIcns = path.join(repoRoot, "assets/prod/sparky-macos.icns");
 
     // Use sips on macOS, Python PIL on other platforms.
-    if (process.platform === "darwin") {
+    if (hostPlatform === "darwin") {
       yield* runCommand(ChildProcess.make({})`sips -z 512 512 ${sourcePng} --out ${iconPngPath}`, {
         label: "sips mac icon",
         verbose,
