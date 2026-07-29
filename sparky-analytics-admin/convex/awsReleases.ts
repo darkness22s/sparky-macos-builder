@@ -72,6 +72,10 @@ function awsConfig() {
     publicBaseUrl,
     client: new S3Client({
       region,
+      // The browser supplies the object body after this action returns. Newer
+      // AWS SDK versions otherwise presign the CRC32 of an empty body, which
+      // makes S3 reject every non-empty browser upload.
+      requestChecksumCalculation: "WHEN_REQUIRED",
       credentials: { accessKeyId, secretAccessKey },
     }),
   };

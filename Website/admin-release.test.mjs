@@ -4,6 +4,7 @@ import { test } from "node:test";
 
 const html = await readFile(new URL("./admin.html", import.meta.url), "utf8");
 const script = await readFile(new URL("./admin.js", import.meta.url), "utf8");
+const awsSigner = await readFile(new URL("../sparky-analytics-admin/convex/awsReleases.ts", import.meta.url), "utf8");
 
 test("Analytics exposes one all-platform Update action", () => {
   assert.match(html, /id="analytics-update-button"[^>]*>Update all apps</u);
@@ -23,6 +24,12 @@ test("stable releases require Windows, Apple Silicon, and Intel bundles", () => 
   assert.match(script, /sha256File/u);
   assert.match(script, /signed\.alreadyUploaded/u);
   assert.doesNotMatch(html, /Convex File Storage/u);
+});
+
+test("AWS browser uploads use unsigned payloads without an empty-body checksum", () => {
+  assert.match(awsSigner, /requestChecksumCalculation:\s*"WHEN_REQUIRED"/u);
+  assert.doesNotMatch(script, /setRequestHeader\("x-amz-meta-sha256"/u);
+  assert.match(script, /request\.responseXML/u);
 });
 
 test("redesigned Docs and Changelog survive a production build", async () => {
