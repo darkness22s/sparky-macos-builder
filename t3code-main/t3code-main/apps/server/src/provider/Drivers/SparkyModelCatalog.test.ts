@@ -33,7 +33,22 @@ describe("discoverSparkyModels", () => {
       "utf8",
     );
     try {
-      const result = await discoverSparkyModels({ SPARKY_CODEX_HOME: authDirectory });
+      const result = await discoverSparkyModels(
+        { SPARKY_CODEX_HOME: authDirectory },
+        globalThis.fetch,
+        async () => [
+          {
+            id: "gpt-5.6-sol",
+            name: "GPT-5.6 Sol",
+            reasoningEfforts: [
+              { id: "low" },
+              { id: "medium" },
+              { id: "high" },
+            ],
+            defaultReasoningEffort: "medium",
+          },
+        ],
+      );
 
       expect(result.configuredProviderCount).toBe(1);
       expect(result.errors).toEqual([]);

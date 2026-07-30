@@ -1,5 +1,7 @@
-// @effect-diagnostics nodeBuiltinImport:off
+// @effect-diagnostics nodeBuiltinImport:off globalTimers:off
 import type { ServerProviderModel } from "@t3tools/contracts";
+import { createModelCapabilities } from "@t3tools/shared/model";
+import * as NodeChildProcess from "node:child_process";
 import * as NodeFS from "node:fs";
 import * as NodePath from "node:path";
 
@@ -12,17 +14,9 @@ type ProviderDefinition = {
   readonly load: (
     apiKey: string,
     fetchImplementation: FetchImplementation,
+    environment: NodeJS.ProcessEnv,
   ) => Promise<ReadonlyArray<RemoteModel>>;
 };
-
-const CODEX_MODELS: ReadonlyArray<RemoteModel> = [
-  { id: "gpt-5.4", name: "GPT-5.4" },
-  { id: "gpt-5.4-mini", name: "GPT-5.4 Mini" },
-  { id: "gpt-5.5", name: "GPT-5.5" },
-  { id: "gpt-5.6-luna", name: "GPT-5.6 Luna" },
-  { id: "gpt-5.6-sol", name: "GPT-5.6 Sol" },
-  { id: "gpt-5.6-terra", name: "GPT-5.6 Terra" },
-];
 
 function hasCodexAuthentication(environment: NodeJS.ProcessEnv): boolean {
   const environmentHome = environment.USERPROFILE?.trim() || environment.HOME?.trim();
@@ -51,6 +45,8 @@ function hasCodexAuthentication(environment: NodeJS.ProcessEnv): boolean {
 type RemoteModel = {
   readonly id: string;
   readonly name?: string | undefined;
+  readonly reasoningEfforts?: ReadonlyArray<{ readonly id: string; readonly label?: string }>;
+  readonly defaultReasoningEffort?: string | undefined;
 };
 
 export type SparkyModelDiscovery = {
@@ -85,6 +81,46 @@ function humanizeModelId(modelId: string): string {
     .join(" ");
 }
 
+function parseReasoningEfforts(value: unknown): ReadonlyArray<{
+  readonly id: string;
+  readonly label?: string;
+}> {
+  if (!Array.isArray(value)) return [];
+  return value.flatMap((entry) => {
+    if (typeof entry === "string") {
+      const id = nonEmptyString(entry);
+      return id ? [{ id }] : [];
+    }
+    if (!isRecord(entry)) return [];
+    const id =
+      nonEmptyString(entry.reasoningEffort) ??
+      nonEmptyString(entry.effort) ??
+      nonEmptyString(entry.id);
+    if (!id) return [];
+    const label = nonEmptyString(entry.label);
+    return [{ id, ...(label ? { label } : {}) }];
+  });
+}
+
+function remoteModelFromRecord(value: Record<string, unknown>): RemoteModel | undefined {
+  const id = nonEmptyString(value.id) ?? nonEmptyString(value.model);
+  if (!id) return undefined;
+  const reasoningEfforts = parseReasoningEfforts(
+    value.supportedReasoningEfforts ??
+      value.supported_reasoning_efforts ??
+      value.reasoningEfforts ??
+      value.reasoning_efforts,
+  );
+  const defaultReasoningEffort =
+    nonEmptyString(value.defaultReasoningEffort) ?? nonEmptyString(value.default_reasoning_effort);
+  return {
+    id,
+    name: nonEmptyString(value.display_name) ?? nonEmptyString(value.displayName),
+    ...(reasoningEfforts.length > 0 ? { reasoningEfforts } : {}),
+    ...(defaultReasoningEffort ? { defaultReasoningEffort } : {}),
+  };
+}
+
 async function fetchJson(
   fetchImplementation: FetchImplementation,
   url: string,
@@ -106,17 +142,13 @@ async function fetchJson(
 
 function parseOpenAICompatibleModels(payload: Record<string, unknown>): ReadonlyArray<RemoteModel> {
   if (!Array.isArray(payload.data)) return [];
-  return payload.data.flatMap((value) => {
-    if (!isRecord(value)) return [];
-    const id = nonEmptyString(value.id);
-    if (!id) return [];
-    return [{ id, name: nonEmptyString(value.display_name) }];
-  });
+  return payload.data.flatMap((value) => (isRecord(value) ? remoteModelFromRecord(value) ?? [] : []));
 }
 
 async function loadOpenAIModels(
   apiKey: string,
   fetchImplementation: FetchImplementation,
+  _environment: NodeJS.ProcessEnv,
 ): Promise<ReadonlyArray<RemoteModel>> {
   return parseOpenAICompatibleModels(
     await fetchJson(fetchImplementation, "https://api.openai.com/v1/models", {
@@ -128,6 +160,7 @@ async function loadOpenAIModels(
 async function loadClaudeModels(
   apiKey: string,
   fetchImplementation: FetchImplementation,
+  _environment: NodeJS.ProcessEnv,
 ): Promise<ReadonlyArray<RemoteModel>> {
   const models: RemoteModel[] = [];
   let afterId: string | undefined;
@@ -153,6 +186,7 @@ async function loadClaudeModels(
 async function loadGoogleModels(
   apiKey: string,
   fetchImplementation: FetchImplementation,
+  _environment: NodeJS.ProcessEnv,
 ): Promise<ReadonlyArray<RemoteModel>> {
   const models: RemoteModel[] = [];
   let pageToken: string | undefined;
@@ -172,7 +206,7 @@ async function loadGoogleModels(
         if (!methods.includes("generateContent")) continue;
         const id = nonEmptyString(value.name)?.replace(/^models\//u, "");
         if (!id) continue;
-        models.push({ id, name: nonEmptyString(value.displayName) });
+        models.push(remoteModelFromRecord(value) ?? { id });
       }
     }
     pageToken = nonEmptyString(payload.nextPageToken);
@@ -183,6 +217,7 @@ async function loadGoogleModels(
 async function loadOpenCodeModels(
   apiKey: string,
   fetchImplementation: FetchImplementation,
+  _environment: NodeJS.ProcessEnv,
 ): Promise<ReadonlyArray<RemoteModel>> {
   return parseOpenAICompatibleModels(
     await fetchJson(fetchImplementation, "https://opencode.ai/zen/v1/models", {
@@ -191,11 +226,115 @@ async function loadOpenCodeModels(
   );
 }
 
+async function loadCodexModels(
+  _apiKey: string,
+  _fetchImplementation: FetchImplementation,
+  environment: NodeJS.ProcessEnv,
+): Promise<ReadonlyArray<RemoteModel>> {
+  const binaryPath = environment.SPARKY_CODEX_BINARY?.trim() || "codex";
+  const codexHome =
+    environment.SPARKY_CODEX_HOME?.trim() || environment.CODEX_HOME?.trim() || undefined;
+  return new Promise((resolve, reject) => {
+    const child = NodeChildProcess.spawn(binaryPath, ["app-server"], {
+      env: { ...environment, ...(codexHome ? { CODEX_HOME: codexHome } : {}) },
+      windowsHide: true,
+      shell: false,
+      stdio: ["pipe", "pipe", "pipe"],
+    });
+    let buffer = "";
+    let stderr = "";
+    let settled = false;
+    const timeout = setTimeout(() => {
+      if (settled) return;
+      settled = true;
+      child.kill();
+      reject(new Error("Codex model discovery timed out"));
+    }, REQUEST_TIMEOUT_MS);
+    const finish = (error?: Error, models?: ReadonlyArray<RemoteModel>) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timeout);
+      child.kill();
+      if (error) reject(error);
+      else resolve(models ?? []);
+    };
+    const send = (message: Record<string, unknown>) => {
+      child.stdin.write(`${JSON.stringify(message)}\n`);
+    };
+    const handleLine = (line: string) => {
+      if (!line.trim()) return;
+      let message: unknown;
+      try {
+        message = JSON.parse(line);
+      } catch {
+        return;
+      }
+      if (!isRecord(message)) return;
+      if (message.id === 1) {
+        if (isRecord(message.error)) {
+          finish(new Error(nonEmptyString(message.error.message) ?? "Codex initialization failed"));
+          return;
+        }
+        send({ method: "initialized", params: {} });
+        send({ id: 2, method: "model/list", params: {} });
+        return;
+      }
+      if (message.id === 2) {
+        if (isRecord(message.error)) {
+          finish(new Error(nonEmptyString(message.error.message) ?? "Codex model discovery failed"));
+          return;
+        }
+        const result = isRecord(message.result) ? message.result : {};
+        const data = Array.isArray(result.data) ? result.data : [];
+        const models = data.flatMap((entry) =>
+          isRecord(entry) ? remoteModelFromRecord(entry) ?? [] : [],
+        );
+        finish(undefined, models);
+      }
+    };
+    child.stdout.setEncoding("utf8");
+    child.stderr.setEncoding("utf8");
+    child.stdout.on("data", (chunk: string) => {
+      buffer += chunk;
+      let newline = buffer.indexOf("\n");
+      while (newline >= 0) {
+        handleLine(buffer.slice(0, newline));
+        buffer = buffer.slice(newline + 1);
+        newline = buffer.indexOf("\n");
+      }
+    });
+    child.stderr.on("data", (chunk: string) => {
+      stderr = `${stderr}${chunk}`.slice(-8192);
+    });
+    child.once("error", (cause) => finish(cause instanceof Error ? cause : new Error(String(cause))));
+    child.once("close", (code) => {
+      if (!settled && code !== 0) {
+        finish(new Error(stderr.trim() || `Codex exited with code ${code ?? "unknown"}`));
+      }
+    });
+    send({
+      id: 1,
+      method: "initialize",
+      params: {
+        clientInfo: { name: "sparky_desktop", title: "Sparky Desktop", version: "1.0.0" },
+        capabilities: { experimentalApi: true },
+      },
+    });
+  });
+}
+
+export type CodexModelLoader = (
+  environment: NodeJS.ProcessEnv,
+) => Promise<ReadonlyArray<RemoteModel>>;
+
+const loadCodexModelsForDiscovery: CodexModelLoader = (environment) =>
+  loadCodexModels("authenticated", globalThis.fetch, environment);
+
 const PROVIDERS: ReadonlyArray<ProviderDefinition> = [
   {
     prefix: "openai-codex",
     label: "OpenAI Codex",
-    load: async () => CODEX_MODELS,
+    load: loadCodexModels,
   },
   {
     env: "OPENAI_API_KEY",
@@ -226,6 +365,7 @@ const PROVIDERS: ReadonlyArray<ProviderDefinition> = [
 export async function discoverSparkyModels(
   environment: NodeJS.ProcessEnv,
   fetchImplementation: FetchImplementation = globalThis.fetch,
+  codexModelLoader: CodexModelLoader = loadCodexModelsForDiscovery,
 ): Promise<SparkyModelDiscovery> {
   const configured = PROVIDERS.flatMap((provider) => {
     if (!provider.env) {
@@ -238,7 +378,10 @@ export async function discoverSparkyModels(
   const results = await Promise.all(
     configured.map(async ({ provider, apiKey }) => {
       try {
-        const remoteModels = await provider.load(apiKey, fetchImplementation);
+        const remoteModels =
+          provider.prefix === "openai-codex"
+            ? await codexModelLoader(environment)
+            : await provider.load(apiKey, fetchImplementation, environment);
         const seen = new Set<string>();
         const models = remoteModels.flatMap((remoteModel): ReadonlyArray<ServerProviderModel> => {
           const id = remoteModel.id.trim().replace(/^models\//u, "");
@@ -252,7 +395,28 @@ export async function discoverSparkyModels(
               shortName: name,
               subProvider: provider.label,
               isCustom: false,
-              capabilities: null,
+              capabilities:
+                remoteModel.reasoningEfforts && remoteModel.reasoningEfforts.length > 0
+                  ? createModelCapabilities({
+                      optionDescriptors: [
+                        {
+                          id: "reasoningEffort",
+                          label: "Reasoning",
+                          type: "select",
+                          options: remoteModel.reasoningEfforts.map((effort) => ({
+                            id: effort.id,
+                            label: effort.label || humanizeModelId(effort.id),
+                            ...(effort.id === remoteModel.defaultReasoningEffort
+                              ? { isDefault: true }
+                              : {}),
+                          })),
+                          ...(remoteModel.defaultReasoningEffort
+                            ? { currentValue: remoteModel.defaultReasoningEffort }
+                            : {}),
+                        },
+                      ],
+                    })
+                  : null,
             },
           ];
         });
