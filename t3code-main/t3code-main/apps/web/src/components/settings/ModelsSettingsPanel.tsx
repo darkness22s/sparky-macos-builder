@@ -11,10 +11,17 @@ import {
   ProviderInstanceId,
   type ProviderInstanceConfig,
 } from "@t3tools/contracts";
+import {
+  isAtomCommandInterrupted,
+  squashAtomCommandFailure,
+} from "@t3tools/client-runtime/state/runtime";
 
 import { usePrimarySettings, useUpdatePrimarySettings } from "../../hooks/useSettings";
 import { fetchPrimaryEnvironment } from "../../environments/primary/httpLayer";
 import { resolvePrimaryEnvironmentHttpUrl } from "../../environments/primary/target";
+import { usePrimaryEnvironment } from "../../state/environments";
+import { serverEnvironment } from "../../state/server";
+import { useAtomCommand } from "../../state/use-atom-command";
 import { ClaudeAI, Gemini, OpenAI, OpenCodeIcon } from "../Icons";
 import { Button } from "../ui/button";
 import { SettingsPageContainer, SettingsSection } from "./settingsLayout";
@@ -109,6 +116,10 @@ const MODEL_APIS: ReadonlyArray<{
 export function ModelsSettingsPanel() {
   const settings = usePrimarySettings();
   const updateSettings = useUpdatePrimarySettings();
+  const primaryEnvironment = usePrimaryEnvironment();
+  const refreshServerProviders = useAtomCommand(serverEnvironment.refreshProviders, {
+    reportFailure: false,
+  });
   const [drafts, setDrafts] = useState<Record<string, string>>({});
   const [codexAuth, setCodexAuth] = useState<CodexAuthStatus | null>(null);
   const [codexAuthBusy, setCodexAuthBusy] = useState(false);
@@ -134,19 +145,21 @@ export function ModelsSettingsPanel() {
     };
   }, []);
 
-  const refreshSparkyProvider = () => {
-    const nextInstance: ProviderInstanceConfig = instance ?? {
-      driver: SPARKY_DRIVER,
-      displayName: "Sparky",
-      enabled: true,
-      environment: [],
-      config: { binaryPath: "" },
-    };
-    updateSettings({
-      providerInstances: {
-        [SPARKY_INSTANCE_ID]: { ...nextInstance },
-      },
+  const refreshSparkyProvider = async () => {
+    if (!primaryEnvironment) {
+      throw new Error(
+        "Sparky's local provider is not connected yet. Restart Sparky and try again.",
+      );
+    }
+
+    const result = await refreshServerProviders({
+      environmentId: primaryEnvironment.environmentId,
+      input: { instanceId: SPARKY_INSTANCE_ID },
     });
+    if (result._tag === "Failure" && !isAtomCommandInterrupted(result)) {
+      const error = squashAtomCommandFailure(result);
+      throw error instanceof Error ? error : new Error(String(error));
+    }
   };
 
   const updateCodexAuthentication = async (operation: "login" | "logout") => {
@@ -155,7 +168,7 @@ export function ModelsSettingsPanel() {
     try {
       const status = await codexAuthRequest(`/${operation}`, "POST");
       setCodexAuth(status);
-      refreshSparkyProvider();
+      await refreshSparkyProvider();
     } catch (error) {
       setCodexAuthError(error instanceof Error ? error.message : String(error));
     } finally {
