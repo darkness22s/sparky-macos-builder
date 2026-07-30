@@ -285,8 +285,11 @@ export const listPublished = query({
   args: {},
   returns: v.array(publicReleaseValidator),
   handler: async (ctx) => {
-    const releases = await ctx.db.query("releases").withIndex("by_status", (q) => q.eq("status", "published")).order("desc").take(50);
-    return releases.map(publicRelease);
+    // The public changelog is intentionally a clean current-release surface.
+    // Historical release rows remain available to administrators, but old
+    // entries must not be presented as part of Sparky's initial public launch.
+    const release = await pointedRelease(ctx, "release");
+    return release ? [publicRelease(release)] : [];
   },
 });
 
