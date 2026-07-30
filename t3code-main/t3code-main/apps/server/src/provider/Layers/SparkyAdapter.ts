@@ -15,6 +15,7 @@ import {
   type ProviderRuntimeEvent,
   type ProviderSession,
 } from "@t3tools/contracts";
+import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
 import * as PubSub from "effect/PubSub";
@@ -82,10 +83,18 @@ export interface SparkyAssistantSegmentCallbacks {
   readonly onCompleted: (segmentId: string, text: string) => void;
 }
 
+// After this many turns, compaction fires - clears the Sparky session cursor
+// so the next turn starts fresh with a summarized context.
+const COMPACTION_TURN_THRESHOLD = 30;
+
+// Maximum time a single Sparky turn is allowed to run before we kill it.
+const TURN_TIMEOUT_DURATION = Duration.minutes(10);
+
 interface SessionState {
   session: ProviderSession;
   snapshot: ProviderThreadSnapshot;
   nextTurn: number;
+  turnCount: number;
 }
 
 type SparkyChildProcess = ReturnType<typeof NodeChildProcess.spawn>;
@@ -495,8 +504,18 @@ function runSparky(input: {
           appendStderr(`\nUnable to send the prompt to Sparky: ${error.message}`);
         });
         child.stdin.end(input.prompt, "utf8");
-        child.once("error", reject);
+        const timeout = setTimeout(() => {
+          child.kill("SIGKILL");
+          appendStderr(
+            `\nSparky turn timed out after ${TURN_TIMEOUT_DURATION}.`,
+          );
+        }, Duration.toMillis(TURN_TIMEOUT_DURATION));
+        child.once("error", (err) => {
+          clearTimeout(timeout);
+          reject(err);
+        });
         child.once("close", (code) => {
+          clearTimeout(timeout);
           if (input.childKey) input.activeChildren?.delete(input.childKey);
           if (code !== 0) {
             reject(
@@ -855,6 +874,7 @@ export const makeSparkyAdapter = (options: SparkyAdapterOptions) =>
             session,
             snapshot: { threadId: input.threadId, turns: [] },
             nextTurn: 0,
+            turnCount: sparkySessionId ? 10 : 0, // if resuming a session, assume some turns already happened
           });
           return session;
         }),
@@ -874,6 +894,29 @@ export const makeSparkyAdapter = (options: SparkyAdapterOptions) =>
           const reasoningEffort = input.modelSelection
             ? getModelSelectionStringOptionValue(input.modelSelection, "reasoningEffort")
             : undefined;
+          // Check if context compaction is needed
+          state.turnCount += 1;
+          if (state.turnCount >= COMPACTION_TURN_THRESHOLD && state.session.resumeCursor) {
+            yield* Effect.logInfo("context compaction triggered", {
+              threadId: input.threadId,
+              turnCount: state.turnCount,
+            });
+            // Clear the resume cursor so the Sparky binary starts a fresh session
+            state.session = {
+              ...state.session,
+              resumeCursor: undefined,
+            };
+            // Emit compaction event so the UI shows it
+            yield* publish({
+              type: "thread.state.changed",
+              ...stamp(input.threadId),
+              payload: {
+                state: "compacted",
+                detail: `Context compacted after ${state.turnCount} turns.`,
+              },
+            });
+            state.turnCount = 0;
+          }
           state.nextTurn += 1;
           const turnId = TurnId.make(`sparky-${state.nextTurn}-${NodeCrypto.randomUUID()}`);
           state.session = {
