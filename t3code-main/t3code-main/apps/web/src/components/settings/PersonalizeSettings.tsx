@@ -4,7 +4,6 @@ import { SaveIcon } from "lucide-react";
 import { usePrimarySettings, useUpdatePrimarySettings } from "../../hooks/useSettings";
 import { Button } from "../ui/button";
 import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "../ui/select";
-import { Switch } from "../ui/switch";
 import { Textarea } from "../ui/textarea";
 import { SettingsPageContainer, SettingsRow, SettingsSection } from "./settingsLayout";
 
@@ -145,17 +144,6 @@ export function PersonalizeSettingsPanel() {
                 ))}
               </SelectPopup>
             </Select>
-          }
-        />
-        <SettingsRow
-          title="Store sessions in Sparky Cloud"
-          description="Optional consent to store session messages for improving Sparky. No upload occurs unless this build has a Sparky Cloud service configured."
-          control={
-            <Switch
-              aria-label="Store sessions in Sparky Cloud"
-              checked={settings.cloudDataSharingEnabled}
-              onCheckedChange={(checked) => updateSettings({ cloudDataSharingEnabled: checked })}
-            />
           }
         />
       </SettingsSection>

@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { CheckIcon, CloudIcon, Code2Icon } from "lucide-react";
+import { CheckIcon, Code2Icon } from "lucide-react";
 
 import {
   useClientSettings,
@@ -7,7 +7,6 @@ import {
   useUpdateClientSettings,
 } from "../hooks/useSettings";
 import { Button } from "./ui/button";
-import { Switch } from "./ui/switch";
 import { cn } from "../lib/utils";
 
 const USE_CASES = [
@@ -22,13 +21,11 @@ export function OnboardingGate() {
   const settings = useClientSettings();
   const updateSettings = useUpdateClientSettings();
   const [useCase, setUseCase] = useState(settings.onboardingUseCase);
-  const [cloudSharing, setCloudSharing] = useState(settings.cloudDataSharingEnabled);
 
   useEffect(() => {
     if (!hydrated) return;
     setUseCase(settings.onboardingUseCase);
-    setCloudSharing(settings.cloudDataSharingEnabled);
-  }, [hydrated, settings.cloudDataSharingEnabled, settings.onboardingUseCase]);
+  }, [hydrated, settings.onboardingUseCase]);
 
   if (!hydrated || settings.onboardingCompleted) return null;
 
@@ -85,26 +82,6 @@ export function OnboardingGate() {
             </div>
           </section>
 
-          <section className="rounded-2xl border border-border bg-background/45 p-4 sm:p-5">
-            <div className="flex items-start justify-between gap-5">
-              <div className="min-w-0">
-                <div className="flex items-center gap-2">
-                  <CloudIcon className="size-4 text-primary" />
-                  <h2 className="text-sm font-semibold">Help improve Sparky</h2>
-                </div>
-                <p className="mt-2 text-xs leading-5 text-muted-foreground">
-                  Allow Sparky to store session messages in Sparky Cloud for product improvement.
-                  This is optional, off by default, and can be revoked in Settings. Sparky does not
-                  upload messages unless a Sparky Cloud service is configured for this build.
-                </p>
-              </div>
-              <Switch
-                aria-label="Allow cloud session storage"
-                checked={cloudSharing}
-                onCheckedChange={setCloudSharing}
-              />
-            </div>
-          </section>
         </div>
 
         <footer className="flex items-center justify-between gap-4 border-t border-border/70 bg-muted/20 px-6 py-4 sm:px-8">
@@ -117,7 +94,6 @@ export function OnboardingGate() {
               updateSettings({
                 onboardingCompleted: true,
                 onboardingUseCase: useCase,
-                cloudDataSharingEnabled: cloudSharing,
               })
             }
           >
