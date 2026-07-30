@@ -34,6 +34,7 @@ import {
   type ProviderInstanceEntry,
 } from "../../providerInstances";
 import { providerModelKey, sortProviderModelItems } from "../../modelOrdering";
+import { isModelInSparkyCatalog } from "./sparkyModelCatalog";
 
 type ModelPickerItem = {
   slug: string;
@@ -49,18 +50,16 @@ type ModelPickerItem = {
 
 const EMPTY_MODEL_JUMP_LABELS = new Map<string, string>();
 
-const SPARKY_MODEL_CATALOGS: ReadonlyArray<ModelCatalogSection & { readonly subProvider: string }> =
-  [
-    { id: "catalog:Claude", label: "Claude", subProvider: "Claude", Icon: ClaudeAI },
-    { id: "catalog:OpenAI", label: "OpenAI", subProvider: "OpenAI", Icon: OpenAI },
-    { id: "catalog:Google", label: "Google", subProvider: "Google", Icon: Gemini },
-    {
-      id: "catalog:OpenCode Zen",
-      label: "OpenCode Zen",
-      subProvider: "OpenCode Zen",
-      Icon: OpenCodeIcon,
-    },
-  ];
+const SPARKY_MODEL_CATALOGS: ReadonlyArray<ModelCatalogSection> = [
+  { id: "catalog:Claude", label: "Claude", Icon: ClaudeAI },
+  { id: "catalog:OpenAI", label: "OpenAI", Icon: OpenAI },
+  { id: "catalog:Google", label: "Google", Icon: Gemini },
+  {
+    id: "catalog:OpenCode Zen",
+    label: "OpenCode Zen",
+    Icon: OpenCodeIcon,
+  },
+];
 
 function catalogSectionForModel(model: string): ModelCatalogSectionId {
   if (model.startsWith("anthropic/")) return "catalog:Claude";
@@ -373,7 +372,9 @@ export const ModelPickerContent = memo(function ModelPickerContent(props: {
         result = result.filter((m) => favoritesSet.has(providerModelKey(m.instanceId, m.slug)));
       } else if (selectedInstanceId.startsWith("catalog:")) {
         const section = SPARKY_MODEL_CATALOGS.find((item) => item.id === selectedInstanceId);
-        result = section ? result.filter((m) => m.subProvider === section.subProvider) : [];
+        result = section
+          ? result.filter((m) => isModelInSparkyCatalog(section.id, m.subProvider))
+          : [];
       } else {
         result = result.filter((m) => m.instanceId === selectedInstanceId);
       }
@@ -381,7 +382,9 @@ export const ModelPickerContent = memo(function ModelPickerContent(props: {
       result = result.filter((m) => favoritesSet.has(providerModelKey(m.instanceId, m.slug)));
     } else if (selectedInstanceId.startsWith("catalog:")) {
       const section = SPARKY_MODEL_CATALOGS.find((item) => item.id === selectedInstanceId);
-      result = section ? result.filter((m) => m.subProvider === section.subProvider) : [];
+      result = section
+        ? result.filter((m) => isModelInSparkyCatalog(section.id, m.subProvider))
+        : [];
     } else {
       result = result.filter((m) => m.instanceId === selectedInstanceId);
     }
