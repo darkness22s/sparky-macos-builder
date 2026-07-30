@@ -1,5 +1,5 @@
 import { DownloadIcon, RotateCwIcon, TriangleAlertIcon, XIcon } from "lucide-react";
-import { useCallback, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { isElectron } from "../../env";
 import { useDesktopUpdateState } from "../../state/desktopUpdate";
 import { stackedThreadToast, toastManager } from "../ui/toast";
@@ -60,6 +60,7 @@ function SidebarUpdateReleaseNotesTooltip({
 export function SidebarUpdatePill() {
   const state = useDesktopUpdateState();
   const [dismissed, setDismissed] = useState(false);
+  const notifiedVersionRef = useRef<string | null>(null);
 
   const visible = isElectron && shouldShowDesktopUpdateButton(state) && !dismissed;
   const tooltip = state ? getDesktopUpdateButtonTooltip(state) : "Update available";
@@ -137,6 +138,29 @@ export function SidebarUpdatePill() {
         });
     }
   }, [action, disabled, state]);
+
+  useEffect(() => {
+    if (!isElectron || state?.status !== "available" || !state.availableVersion) return;
+    if (notifiedVersionRef.current === state.availableVersion) return;
+
+    notifiedVersionRef.current = state.availableVersion;
+    toastManager.add(
+      stackedThreadToast({
+        type: "info",
+        title: `Sparky ${state.availableVersion} is available`,
+        description: "Download the update now, then restart Sparky to install it.",
+        timeout: 0,
+        actionProps: {
+          children: "Download update",
+          onClick: handleAction,
+        },
+        actionVariant: "default",
+        data: {
+          hideCopyButton: true,
+        },
+      }),
+    );
+  }, [handleAction, state]);
 
   if (!visible && !showArm64Warning) return null;
 
