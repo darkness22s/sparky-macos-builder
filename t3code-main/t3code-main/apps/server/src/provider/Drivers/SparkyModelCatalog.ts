@@ -1,6 +1,5 @@
 // @effect-diagnostics nodeBuiltinImport:off
 import type { ServerProviderModel } from "@t3tools/contracts";
-import { createModelCapabilities } from "@t3tools/shared/model";
 import * as NodeFS from "node:fs";
 import * as NodePath from "node:path";
 
@@ -24,25 +23,6 @@ const CODEX_MODELS: ReadonlyArray<RemoteModel> = [
   { id: "gpt-5.6-sol", name: "GPT-5.6 Sol" },
   { id: "gpt-5.6-terra", name: "GPT-5.6 Terra" },
 ];
-
-const CODEX_CAPABILITIES = createModelCapabilities({
-  optionDescriptors: [
-    {
-      id: "reasoningEffort",
-      label: "Reasoning",
-      type: "select",
-      options: [
-        { id: "low", label: "Low" },
-        { id: "medium", label: "Medium", isDefault: true },
-        { id: "high", label: "High" },
-        { id: "xhigh", label: "Extra High" },
-        { id: "max", label: "Max" },
-        { id: "ultra", label: "Ultra" },
-      ],
-      currentValue: "medium",
-    },
-  ],
-});
 
 function hasCodexAuthentication(environment: NodeJS.ProcessEnv): boolean {
   const environmentHome = environment.USERPROFILE?.trim() || environment.HOME?.trim();
@@ -272,7 +252,7 @@ export async function discoverSparkyModels(
               shortName: name,
               subProvider: provider.label,
               isCustom: false,
-              capabilities: provider.prefix === "openai-codex" ? CODEX_CAPABILITIES : null,
+              capabilities: null,
             },
           ];
         });
