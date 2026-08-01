@@ -647,8 +647,6 @@ export function GeneralSettingsPanel() {
           }
         />
 
-        ==
-
         <SettingsRow
           title="Add project starts in"
           description='Leave empty to use "~/" when the Add Project browser opens.'
