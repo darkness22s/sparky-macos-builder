@@ -49,6 +49,67 @@ type RemoteModel = {
   readonly defaultReasoningEffort?: string | undefined;
 };
 
+const DEFAULT_REASONING_EFFORTS: ReadonlyArray<{ readonly id: string; readonly label: string }> = [
+  { id: "none", label: "None" },
+  { id: "minimal", label: "Minimal" },
+  { id: "low", label: "Low" },
+  { id: "medium", label: "Medium" },
+  { id: "high", label: "High" },
+  { id: "xhigh", label: "Extra High" },
+  { id: "max", label: "Max" },
+  { id: "ultra", label: "Ultra" },
+];
+
+function contextWindowTokensForModel(model: string): number {
+  const normalized = model.toLowerCase();
+  if (normalized.includes("gemini")) return 1_048_576;
+  if (normalized.includes("claude")) return 200_000;
+  if (normalized.includes("gpt-4o") || normalized.includes("gpt-4.1")) return 128_000;
+  return 128_000;
+}
+
+function contextWindowLabel(tokens: number): string {
+  return tokens >= 1_000_000 ? `${Math.round(tokens / 1_000_000)}m` : `${Math.round(tokens / 1_000)}k`;
+}
+
+function modelCapabilities(
+  provider: ProviderDefinition,
+  remoteModel: RemoteModel,
+  modelId: string,
+) {
+  const reasoningEfforts =
+    remoteModel.reasoningEfforts && remoteModel.reasoningEfforts.length > 0
+      ? remoteModel.reasoningEfforts
+      : DEFAULT_REASONING_EFFORTS;
+  const defaultReasoningEffort =
+    remoteModel.defaultReasoningEffort ??
+    (reasoningEfforts.some((effort) => effort.id === "medium") ? "medium" : reasoningEfforts[0]?.id);
+  const contextWindow = contextWindowTokensForModel(`${provider.prefix}/${modelId}`);
+
+  return createModelCapabilities({
+    optionDescriptors: [
+      {
+        id: "reasoningEffort",
+        label: "Reasoning",
+        type: "select",
+        options: reasoningEfforts.map((effort) => ({
+          id: effort.id,
+          label: effort.label || humanizeModelId(effort.id),
+          ...(effort.id === defaultReasoningEffort ? { isDefault: true } : {}),
+        })),
+        ...(defaultReasoningEffort ? { currentValue: defaultReasoningEffort } : {}),
+      },
+      {
+        id: "contextWindow",
+        label: "Context Window",
+        type: "select",
+        options: [{ id: String(contextWindow), label: contextWindowLabel(contextWindow), isDefault: true }],
+        currentValue: String(contextWindow),
+      },
+    ],
+  });
+}
+
 export type SparkyModelDiscovery = {
   readonly models: ReadonlyArray<ServerProviderModel>;
   readonly configuredProviderCount: number;
@@ -395,28 +456,7 @@ export async function discoverSparkyModels(
               shortName: name,
               subProvider: provider.label,
               isCustom: false,
-              capabilities:
-                remoteModel.reasoningEfforts && remoteModel.reasoningEfforts.length > 0
-                  ? createModelCapabilities({
-                      optionDescriptors: [
-                        {
-                          id: "reasoningEffort",
-                          label: "Reasoning",
-                          type: "select",
-                          options: remoteModel.reasoningEfforts.map((effort) => ({
-                            id: effort.id,
-                            label: effort.label || humanizeModelId(effort.id),
-                            ...(effort.id === remoteModel.defaultReasoningEffort
-                              ? { isDefault: true }
-                              : {}),
-                          })),
-                          ...(remoteModel.defaultReasoningEffort
-                            ? { currentValue: remoteModel.defaultReasoningEffort }
-                            : {}),
-                        },
-                      ],
-                    })
-                  : null,
+              capabilities: modelCapabilities(provider, remoteModel, id),
             },
           ];
         });

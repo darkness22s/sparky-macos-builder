@@ -47,6 +47,10 @@ impl LlmProvider for GeminiProvider {
             "contents": contents,
         });
 
+        if let Some(budget) = thinking_budget(options.reasoning_effort.as_deref()) {
+            body["generationConfig"] = json!({ "thinkingConfig": { "thinkingBudget": budget } });
+        }
+
         if let Some(sys) = system_instruction {
             body["systemInstruction"] = sys;
         }
@@ -123,6 +127,9 @@ impl LlmProvider for GeminiProvider {
         let (system_instruction, contents) = gemini_messages(messages);
 
         let mut body = json!({ "contents": contents });
+        if let Some(budget) = thinking_budget(options.reasoning_effort.as_deref()) {
+            body["generationConfig"] = json!({ "thinkingConfig": { "thinkingBudget": budget } });
+        }
         if let Some(system) = system_instruction {
             body["systemInstruction"] = system;
         }
@@ -150,5 +157,18 @@ impl LlmProvider for GeminiProvider {
         }
 
         Ok(stream_parser::gemini(resp))
+    }
+}
+
+fn thinking_budget(effort: Option<&str>) -> Option<i32> {
+    match effort {
+        Some("none") => Some(0),
+        Some("minimal") => Some(1024),
+        Some("low") => Some(2048),
+        Some("medium") => Some(4096),
+        Some("high") => Some(8192),
+        Some("xhigh") | Some("max") => Some(16_384),
+        Some("ultra") => Some(32_768),
+        _ => None,
     }
 }

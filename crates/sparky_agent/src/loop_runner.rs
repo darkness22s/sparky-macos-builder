@@ -1,3 +1,4 @@
+use async_trait::async_trait;
 use futures::{future::join_all, StreamExt};
 use sparky_ai::{
     AssistantMessageEvent, CompletionOptions, LlmProvider, Message, ToolCall, UsageStats,
@@ -18,6 +19,33 @@ pub struct AgentLoopOptions {
     pub temperature: Option<f32>,
     pub reasoning_effort: Option<String>,
     pub append_system_prompt: Option<String>,
+    pub runtime_mode: RuntimeMode,
+    pub interaction_mode: InteractionMode,
+    pub approval_handler: Option<Arc<dyn ToolApprovalHandler>>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum RuntimeMode {
+    ApprovalRequired,
+    AutoAcceptEdits,
+    FullAccess,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum InteractionMode {
+    Default,
+    Plan,
+}
+
+pub struct ToolApprovalRequest {
+    pub request_id: String,
+    pub tool_name: String,
+    pub arguments: serde_json::Value,
+}
+
+#[async_trait]
+pub trait ToolApprovalHandler: Send + Sync {
+    async fn request_approval(&self, request: ToolApprovalRequest) -> anyhow::Result<bool>;
 }
 
 #[cfg(test)]
@@ -191,7 +219,9 @@ mod tests {
             // The truncated JSON triggers the EOF-specific helpful message
             assert!(
                 parse_error.output.contains("truncated")
-                    || parse_error.output.contains("Failed to parse arguments JSON")
+                    || parse_error
+                        .output
+                        .contains("Failed to parse arguments JSON")
             );
 
             Ok(Box::pin(stream::iter(vec![
@@ -447,6 +477,9 @@ impl Default for AgentLoopOptions {
             temperature: Some(0.7),
             reasoning_effort: None,
             append_system_prompt: None,
+            runtime_mode: RuntimeMode::FullAccess,
+            interaction_mode: InteractionMode::Default,
+            approval_handler: None,
         }
     }
 }
@@ -494,8 +527,16 @@ impl AgentLoop {
     {
         let tools_schemas = self.tool_registry.get_schemas();
 
+        let plan_prompt = matches!(self.options.interaction_mode, InteractionMode::Plan).then_some(
+            "You are in Plan mode. Inspect and reason about the task, but do not modify files or run commands. Use the ask tool when important choices or missing information should be presented to the user. End with a concrete implementation plan and wait for the user's direction.",
+        );
+        let append_prompt = [self.options.append_system_prompt.as_deref(), plan_prompt]
+            .into_iter()
+            .flatten()
+            .collect::<Vec<_>>()
+            .join("\n\n");
         let prompt_builder = PromptBuilder::new(&self.options.cwd)
-            .with_append_prompt(self.options.append_system_prompt.clone());
+            .with_append_prompt((!append_prompt.is_empty()).then_some(append_prompt));
         let system_prompt = prompt_builder.build().await;
 
         self.event_bus.emit(&SparkyEvent::BeforeAgentStart {
@@ -790,6 +831,31 @@ impl AgentLoop {
         &self,
         tool_call: &ToolCall,
     ) -> sparky_tools::ToolExecutionResult {
+        if !self.tool_allowed_in_mode(&tool_call.name) {
+            return sparky_tools::ToolExecutionResult::error(
+                "This tool is unavailable in the selected Plan mode.",
+            );
+        }
+
+        if self.tool_requires_approval(&tool_call.name) {
+            let approved = match &self.options.approval_handler {
+                Some(handler) => handler
+                    .request_approval(ToolApprovalRequest {
+                        request_id: tool_call.id.clone(),
+                        tool_name: tool_call.name.clone(),
+                        arguments: tool_call.arguments.clone(),
+                    })
+                    .await
+                    .unwrap_or(false),
+                None => false,
+            };
+            if !approved {
+                return sparky_tools::ToolExecutionResult::error(
+                    "The user did not approve this tool call.",
+                );
+            }
+        }
+
         self.event_bus.emit(&SparkyEvent::ToolExecutionStart {
             tool_call_id: tool_call.id.clone(),
             tool_name: tool_call.name.clone(),
@@ -818,6 +884,30 @@ impl AgentLoop {
         });
 
         result
+    }
+
+    fn tool_allowed_in_mode(&self, tool_name: &str) -> bool {
+        if !matches!(self.options.interaction_mode, InteractionMode::Plan) {
+            return true;
+        }
+        matches!(tool_name, "read" | "ls" | "grep" | "find" | "ask")
+    }
+
+    fn tool_requires_approval(&self, tool_name: &str) -> bool {
+        match self.options.runtime_mode {
+            RuntimeMode::FullAccess => false,
+            RuntimeMode::ApprovalRequired => {
+                tool_name != "read"
+                    && tool_name != "ls"
+                    && tool_name != "grep"
+                    && tool_name != "find"
+                    && tool_name != "ask"
+            }
+            RuntimeMode::AutoAcceptEdits => !matches!(
+                tool_name,
+                "read" | "ls" | "grep" | "find" | "write" | "edit" | "ask"
+            ),
+        }
     }
 
     async fn append_tool_result(

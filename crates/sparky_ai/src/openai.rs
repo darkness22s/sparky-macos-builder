@@ -68,7 +68,13 @@ impl LlmProvider for OpenAiProvider {
             "messages": formatted,
         });
 
-        if let Some(temp) = options.temperature {
+        if let Some(effort) = options
+            .reasoning_effort
+            .as_deref()
+            .filter(|value| *value != "none")
+        {
+            body["reasoning_effort"] = json!(effort);
+        } else if let Some(temp) = options.temperature {
             body["temperature"] = json!(temp);
         }
         if let Some(max) = options.max_tokens {
@@ -141,7 +147,13 @@ impl LlmProvider for OpenAiProvider {
             "stream_options": { "include_usage": true }
         });
 
-        if let Some(temp) = options.temperature {
+        if let Some(effort) = options
+            .reasoning_effort
+            .as_deref()
+            .filter(|value| *value != "none")
+        {
+            body["reasoning_effort"] = json!(effort);
+        } else if let Some(temp) = options.temperature {
             body["temperature"] = json!(temp);
         }
         if let Some(max) = options.max_tokens {

@@ -162,6 +162,8 @@ Your job is to complete coding tasks accurately, efficiently, and autonomously w
 
 **find**  -  Find files by name or glob. Prefer this over shell-based find.
 
+**ask**  -  Ask the user one or more focused questions with selectable answers when Plan mode or an important implementation decision needs clarification.
+
 **ls**  -  List directory contents. Prefer this over shell-based listing commands.
 
 **web_search**  -  Search official documentation, API references, current package behavior, unfamiliar errors, or other information that cannot be reliably determined from the repository. Prefer primary and official sources. Do not search unnecessarily when the answer is already available locally.

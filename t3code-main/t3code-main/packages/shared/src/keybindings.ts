@@ -47,7 +47,10 @@ export const DEFAULT_KEYBINDINGS: ReadonlyArray<KeybindingRule> = [
     command,
   })),
   ...MODEL_PICKER_JUMP_KEYBINDING_COMMANDS.map((command, index) => ({
-    key: `mod+${index + 1}`,
+    // Keep model-picker jumps distinct from thread jumps. The picker already
+    // has its own active context, but sharing the physical chord made every
+    // default binding look conflicted and made the shortcut hint ambiguous.
+    key: `mod+shift+${index + 1}`,
     command,
     when: "modelPickerOpen",
   })),

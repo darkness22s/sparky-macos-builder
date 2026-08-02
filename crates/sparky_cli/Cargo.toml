@@ -27,3 +27,4 @@ tracing.workspace = true
 tracing-subscriber.workspace = true
 clap.workspace = true
 dotenvy.workspace = true
+uuid.workspace = true

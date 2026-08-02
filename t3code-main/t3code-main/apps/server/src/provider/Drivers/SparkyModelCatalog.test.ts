@@ -125,6 +125,12 @@ describe("discoverSparkyModels", () => {
         .find((request) => request.url.includes("googleapis.com"))
         ?.headers.get("x-goog-api-key"),
     ).toBe("google-secret");
+    for (const model of result.models) {
+      expect(model.capabilities?.optionDescriptors?.map((descriptor) => descriptor.id)).toEqual([
+        "reasoningEffort",
+        "contextWindow",
+      ]);
+    }
   });
 
   it("keeps successful catalogs when another provider rejects its key", async () => {

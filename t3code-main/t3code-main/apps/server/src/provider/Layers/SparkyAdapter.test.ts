@@ -208,6 +208,23 @@ describe("Sparky session continuity", () => {
     expect(args.at(args.indexOf("--effort") + 1)).toBe("xhigh");
   });
 
+  it.each([
+    ["approval-required", "default"],
+    ["auto-accept-edits", "default"],
+    ["full-access", "plan"],
+  ] as const)("forwards runtime and interaction modes (%s, %s)", (runtimeMode, interactionMode) => {
+    const args = makeSparkyProcessArgs({
+      cwd: "C:\\workspace",
+      prompt: "Inspect the project",
+      model: "openai/gpt-5",
+      runtimeMode,
+      interactionMode,
+    });
+
+    expect(args.at(args.indexOf("--runtime-mode") + 1)).toBe(runtimeMode);
+    expect(args.at(args.indexOf("--interaction-mode") + 1)).toBe(interactionMode);
+  });
+
   it("persists separate thread bindings and restores them after adapter restart", () => {
     const cwd = NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "sparky-session-binding-"));
     const firstSession = "11111111-1111-4111-8111-111111111111";

@@ -1,5 +1,9 @@
+use async_trait::async_trait;
 use clap::Parser;
-use sparky_agent::{AgentLoop, AgentLoopOptions};
+use sparky_agent::{
+    AgentLoop, AgentLoopOptions, InteractionMode, RuntimeMode, ToolApprovalHandler,
+    ToolApprovalRequest,
+};
 use sparky_ai::{
     codex_auth_status, login_codex, logout_codex, AnthropicProvider, AssistantMessageEvent,
     CodexProvider, GeminiProvider, LlmProvider, OpenAiProvider,
@@ -7,12 +11,13 @@ use sparky_ai::{
 use sparky_config::DEFAULT_MAX_TURNS;
 use sparky_extensions::{EventBus, JsExtensionRunner, SparkyEvent};
 use sparky_session::SessionManager;
-use sparky_tools::{register_http_mcp_tools, ToolRegistry};
+use sparky_tools::{register_http_mcp_tools, AskTool, ToolRegistry, UserInputHandler};
 use std::env;
 use std::io::{self, Write};
 use std::path::Path;
 use std::sync::Arc;
-use tokio::io::AsyncReadExt;
+use tokio::io::{AsyncBufReadExt, BufReader};
+use tokio::sync::Mutex;
 use tracing_subscriber::EnvFilter;
 
 #[derive(Parser, Debug)]
@@ -40,6 +45,22 @@ struct Cli {
         help = "Reasoning effort for models that support it"
     )]
     effort: Option<String>,
+
+    #[arg(
+        long,
+        value_parser = ["approval-required", "auto-accept-edits", "full-access"],
+        default_value = "full-access",
+        help = "Tool access policy for the local harness"
+    )]
+    runtime_mode: String,
+
+    #[arg(
+        long,
+        value_parser = ["default", "plan"],
+        default_value = "default",
+        help = "Interaction mode for the local harness"
+    )]
+    interaction_mode: String,
 
     #[arg(
         short = 'r',
@@ -97,6 +118,82 @@ struct Cli {
         help = "Environment variable containing the bearer token for --mcp-url"
     )]
     mcp_bearer_token_env_var: Option<String>,
+}
+
+struct JsonHarnessHandler {
+    reader: Arc<Mutex<BufReader<tokio::io::Stdin>>>,
+}
+
+impl JsonHarnessHandler {
+    async fn wait_for_response(
+        &self,
+        expected_type: &str,
+        request_id: &str,
+    ) -> anyhow::Result<serde_json::Value> {
+        loop {
+            let mut line = String::new();
+            self.reader.lock().await.read_line(&mut line).await?;
+            anyhow::ensure!(
+                !line.trim().is_empty(),
+                "The harness input stream closed while waiting for a response"
+            );
+            let value: serde_json::Value = serde_json::from_str(&line)?;
+            if value["type"] == expected_type && value["requestId"] == request_id {
+                return Ok(value);
+            }
+        }
+    }
+}
+
+#[async_trait]
+impl ToolApprovalHandler for JsonHarnessHandler {
+    async fn request_approval(&self, request: ToolApprovalRequest) -> anyhow::Result<bool> {
+        write_json_line(serde_json::json!({
+            "type": "approval.requested",
+            "requestId": request.request_id,
+            "toolName": request.tool_name,
+            "arguments": request.arguments,
+        }));
+        let response = self
+            .wait_for_response("approval.response", &request.request_id)
+            .await?;
+        Ok(matches!(
+            response["decision"].as_str(),
+            Some("accept" | "acceptForSession")
+        ))
+    }
+}
+
+#[async_trait]
+impl UserInputHandler for JsonHarnessHandler {
+    async fn ask(&self, questions: serde_json::Value) -> anyhow::Result<serde_json::Value> {
+        let request_id = uuid::Uuid::new_v4().to_string();
+        write_json_line(serde_json::json!({
+            "type": "user-input.requested",
+            "requestId": request_id,
+            "questions": questions,
+        }));
+        let response = self
+            .wait_for_response("user-input.response", &request_id)
+            .await?;
+        Ok(response["answers"].clone())
+    }
+}
+
+fn parse_runtime_mode(value: &str) -> RuntimeMode {
+    match value {
+        "approval-required" => RuntimeMode::ApprovalRequired,
+        "auto-accept-edits" => RuntimeMode::AutoAcceptEdits,
+        _ => RuntimeMode::FullAccess,
+    }
+}
+
+fn parse_interaction_mode(value: &str) -> InteractionMode {
+    if value == "plan" {
+        InteractionMode::Plan
+    } else {
+        InteractionMode::Default
+    }
 }
 
 fn write_json_line(value: serde_json::Value) {
@@ -291,7 +388,17 @@ async fn main() -> anyhow::Result<()> {
         }
     };
 
+    let input_reader = Arc::new(Mutex::new(BufReader::new(tokio::io::stdin())));
+    let harness_handler = cli.json_stream.then(|| {
+        Arc::new(JsonHarnessHandler {
+            reader: input_reader.clone(),
+        })
+    });
+
     let mut tool_registry = ToolRegistry::new();
+    if let Some(handler) = &harness_handler {
+        tool_registry.register(Arc::new(AskTool::new(handler.clone())));
+    }
     if let Some(mcp_url) = cli.mcp_url.as_deref() {
         let token_variable = cli
             .mcp_bearer_token_env_var
@@ -416,14 +523,24 @@ async fn main() -> anyhow::Result<()> {
         temperature: Some(0.7),
         reasoning_effort: cli.effort.clone(),
         append_system_prompt: cli.append_system_prompt.clone(),
+        runtime_mode: parse_runtime_mode(&cli.runtime_mode),
+        interaction_mode: parse_interaction_mode(&cli.interaction_mode),
+        approval_handler: harness_handler
+            .clone()
+            .map(|handler| handler as Arc<dyn ToolApprovalHandler>),
     };
 
     let agent_loop = AgentLoop::new(provider, tool_registry, event_bus, loop_options);
 
     const DEFAULT_PROMPT: &str = "Summarize your available tools and environment.";
     let prompt_from_stdin = if cli.prompt_stdin {
-        let mut prompt = String::new();
-        tokio::io::stdin().read_to_string(&mut prompt).await?;
+        let mut line = String::new();
+        input_reader.lock().await.read_line(&mut line).await?;
+        let encoded: serde_json::Value = serde_json::from_str(line.trim()).unwrap_or_default();
+        let prompt = encoded["prompt"]
+            .as_str()
+            .unwrap_or(line.trim())
+            .to_string();
         anyhow::ensure!(!prompt.trim().is_empty(), "Prompt stdin was empty");
         Some(prompt)
     } else {

@@ -29,6 +29,18 @@ impl AnthropicProvider {
         );
         Ok(())
     }
+
+    fn thinking_budget(effort: Option<&str>) -> Option<u64> {
+        match effort {
+            Some("minimal") => Some(1024),
+            Some("low") => Some(2048),
+            Some("medium") => Some(4096),
+            Some("high") => Some(8192),
+            Some("xhigh") | Some("max") => Some(16_384),
+            Some("ultra") => Some(32_768),
+            _ => None,
+        }
+    }
 }
 
 #[async_trait]
@@ -45,11 +57,19 @@ impl LlmProvider for AnthropicProvider {
         self.validate_api_key()?;
         let (system_prompt, formatted_msgs) = anthropic_messages(messages);
 
+        let thinking_budget = Self::thinking_budget(options.reasoning_effort.as_deref());
         let mut body = json!({
             "model": options.model,
-            "max_tokens": options.max_tokens.unwrap_or(sparky_config::DEFAULT_MAX_OUTPUT_TOKENS),
+            "max_tokens": options
+                .max_tokens
+                .unwrap_or(sparky_config::DEFAULT_MAX_OUTPUT_TOKENS)
+                .max((thinking_budget.unwrap_or(0) + 1024) as u32),
             "messages": formatted_msgs
         });
+
+        if let Some(budget) = thinking_budget {
+            body["thinking"] = json!({ "type": "enabled", "budget_tokens": budget });
+        }
 
         if !system_prompt.is_empty() {
             body["system"] = json!(system_prompt);
@@ -127,12 +147,19 @@ impl LlmProvider for AnthropicProvider {
         self.validate_api_key()?;
         let (system_prompt, formatted_msgs) = anthropic_messages(messages);
 
+        let thinking_budget = Self::thinking_budget(options.reasoning_effort.as_deref());
         let mut body = json!({
             "model": options.model,
-            "max_tokens": options.max_tokens.unwrap_or(sparky_config::DEFAULT_MAX_OUTPUT_TOKENS),
+            "max_tokens": options
+                .max_tokens
+                .unwrap_or(sparky_config::DEFAULT_MAX_OUTPUT_TOKENS)
+                .max((thinking_budget.unwrap_or(0) + 1024) as u32),
             "messages": formatted_msgs,
             "stream": true,
         });
+        if let Some(budget) = thinking_budget {
+            body["thinking"] = json!({ "type": "enabled", "budget_tokens": budget });
+        }
         if !system_prompt.is_empty() {
             body["system"] = json!(system_prompt);
         }

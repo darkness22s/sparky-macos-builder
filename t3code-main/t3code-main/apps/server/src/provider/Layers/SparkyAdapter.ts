@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off globalDate:off globalDateInEffect:off
+// @effect-diagnostics nodeBuiltinImport:off globalDate:off globalDateInEffect:off globalTimers:off preferSchemaOverJson:off runEffectInsideEffect:off tryCatchInEffectGen:off
 import * as NodeChildProcess from "node:child_process";
 import * as NodeCrypto from "node:crypto";
 import * as NodeFS from "node:fs";
@@ -8,8 +8,13 @@ import {
   EventId,
   ProviderDriverKind,
   ProviderInstanceId,
+  ApprovalRequestId,
   RuntimeItemId,
+  RuntimeRequestId,
   ThreadId,
+  type ProviderInteractionMode,
+  type ProviderUserInputAnswers,
+  type RuntimeMode,
   type ToolLifecycleItemType,
   TurnId,
   type ProviderRuntimeEvent,
@@ -75,6 +80,19 @@ export interface SparkyStreamCallbacks {
   readonly onToolStarted?: ((event: SparkyToolStartedEvent) => void) | undefined;
   readonly onToolCompleted?: ((event: SparkyToolCompletedEvent) => void) | undefined;
   readonly onUsage?: ((event: SparkyUsageEvent) => void) | undefined;
+  readonly onApprovalRequested?: ((event: SparkyApprovalRequestedEvent) => void) | undefined;
+  readonly onUserInputRequested?: ((event: SparkyUserInputRequestedEvent) => void) | undefined;
+}
+
+export interface SparkyApprovalRequestedEvent {
+  readonly requestId: string;
+  readonly toolName: string;
+  readonly arguments: unknown;
+}
+
+export interface SparkyUserInputRequestedEvent {
+  readonly requestId: string;
+  readonly questions: unknown;
 }
 
 export interface SparkyAssistantSegmentCallbacks {
@@ -115,6 +133,8 @@ export function makeSparkyStreamDecoder(callbacks: SparkyStreamCallbacks = {}) {
         toolCallId?: unknown;
         toolName?: unknown;
         arguments?: unknown;
+        requestId?: unknown;
+        questions?: unknown;
         output?: unknown;
         isError?: unknown;
         promptTokens?: unknown;
@@ -165,6 +185,25 @@ export function makeSparkyStreamDecoder(callbacks: SparkyStreamCallbacks = {}) {
           toolName: event.toolName,
           output: event.output,
           isError: event.isError,
+        });
+        return;
+      }
+      if (
+        event.type === "approval.requested" &&
+        typeof event.requestId === "string" &&
+        typeof event.toolName === "string"
+      ) {
+        callbacks.onApprovalRequested?.({
+          requestId: event.requestId,
+          toolName: event.toolName,
+          arguments: event.arguments,
+        });
+        return;
+      }
+      if (event.type === "user-input.requested" && typeof event.requestId === "string") {
+        callbacks.onUserInputRequested?.({
+          requestId: event.requestId,
+          questions: event.questions,
         });
         return;
       }
@@ -422,6 +461,8 @@ export function makeSparkyProcessArgs(input: {
   readonly prompt: string;
   readonly model: string;
   readonly reasoningEffort?: string | undefined;
+  readonly runtimeMode?: RuntimeMode | undefined;
+  readonly interactionMode?: ProviderInteractionMode | undefined;
   readonly sessionId?: string | undefined;
   readonly customInstructions?: string | undefined;
   readonly mcpUrl?: string | undefined;
@@ -447,6 +488,12 @@ export function makeSparkyProcessArgs(input: {
   if (input.reasoningEffort?.trim()) {
     args.push("--effort", input.reasoningEffort.trim());
   }
+  if (input.runtimeMode) {
+    args.push("--runtime-mode", input.runtimeMode);
+  }
+  if (input.interactionMode) {
+    args.push("--interaction-mode", input.interactionMode);
+  }
   if (input.customInstructions?.trim()) {
     args.push("--append-system-prompt", input.customInstructions.trim());
   }
@@ -463,6 +510,8 @@ function runSparky(input: {
   readonly prompt: string;
   readonly model: string;
   readonly reasoningEffort?: string | undefined;
+  readonly runtimeMode?: RuntimeMode | undefined;
+  readonly interactionMode?: ProviderInteractionMode | undefined;
   readonly environment: NodeJS.ProcessEnv;
   readonly activeChildren?: Map<string, SparkyChildProcess> | undefined;
   readonly childKey?: string | undefined;
@@ -503,7 +552,7 @@ function runSparky(input: {
         child.stdin.on("error", (error) => {
           appendStderr(`\nUnable to send the prompt to Sparky: ${error.message}`);
         });
-        child.stdin.end(input.prompt, "utf8");
+        child.stdin.write(`${JSON.stringify({ type: "prompt", prompt: input.prompt })}\n`, "utf8");
         const timeout = setTimeout(() => {
           child.kill("SIGKILL");
           appendStderr(
@@ -550,6 +599,19 @@ export const makeSparkyAdapter = (options: SparkyAdapterOptions) =>
     const sessions = new Map<ThreadId, SessionState>();
     const activeChildren = new Map<string, SparkyChildProcess>();
     const activeFibers = new Map<string, Fiber.Fiber<void>>();
+    const pendingRequests = new Map<
+      string,
+      {
+        readonly child: SparkyChildProcess;
+        readonly threadId: ThreadId;
+        readonly turnId: TurnId;
+        readonly requestType: "command_execution_approval" | "file_change_approval";
+      }
+    >();
+    const pendingUserInputs = new Map<
+      string,
+      { readonly child: SparkyChildProcess; readonly threadId: ThreadId; readonly turnId: TurnId }
+    >();
 
     const stamp = (threadId: ThreadId, turnId?: TurnId) => ({
       eventId: EventId.make(NodeCrypto.randomUUID()),
@@ -575,6 +637,8 @@ export const makeSparkyAdapter = (options: SparkyAdapterOptions) =>
       prompt: string,
       model: string,
       reasoningEffort: string | undefined,
+      runtimeMode: RuntimeMode,
+      interactionMode: ProviderInteractionMode,
     ) => {
       const threadId = state.session.threadId;
       const childKey = `${threadId}:${turnId}`;
@@ -639,6 +703,8 @@ export const makeSparkyAdapter = (options: SparkyAdapterOptions) =>
           prompt,
           model,
           reasoningEffort,
+          runtimeMode,
+          interactionMode,
           environment: mcpSession
             ? {
                 ...options.environment,
@@ -745,6 +811,71 @@ export const makeSparkyAdapter = (options: SparkyAdapterOptions) =>
                 }),
               );
             },
+            onApprovalRequested: (event) => {
+              const child = activeChildren.get(childKey);
+              if (!child) return;
+              const requestId = ApprovalRequestId.make(event.requestId);
+              const runtimeRequestId = RuntimeRequestId.make(event.requestId);
+              const requestType =
+                event.toolName === "bash" ? "command_execution_approval" : "file_change_approval";
+              pendingRequests.set(String(requestId), { child, threadId, turnId, requestType });
+              Effect.runSync(
+                publish({
+                  type: "request.opened",
+                  ...stamp(threadId, turnId),
+                  requestId: runtimeRequestId,
+                  payload: {
+                    requestType,
+                    detail: `${event.toolName} requested by Sparky`,
+                    args: { toolName: event.toolName, input: event.arguments },
+                  },
+                }),
+              );
+            },
+            onUserInputRequested: (event) => {
+              const child = activeChildren.get(childKey);
+              if (!child) return;
+              const requestId = RuntimeRequestId.make(event.requestId);
+              const questions = Array.isArray(event.questions)
+                ? event.questions.flatMap((question, index) => {
+                    if (!question || typeof question !== "object") return [];
+                    const raw = question as Record<string, unknown>;
+                    const text = typeof raw.question === "string" ? raw.question : "";
+                    if (!text) return [];
+                    const options = Array.isArray(raw.options)
+                      ? raw.options.flatMap((option) => {
+                          if (!option || typeof option !== "object") return [];
+                          const value = option as Record<string, unknown>;
+                          const label = typeof value.label === "string" ? value.label : "";
+                          const description =
+                            typeof value.description === "string" ? value.description : "";
+                          return label && description ? [{ label, description }] : [];
+                        })
+                      : [];
+                    return [
+                      {
+                        id: text || `question-${index + 1}`,
+                        header:
+                          typeof raw.header === "string" && raw.header.trim()
+                            ? raw.header
+                            : `Question ${index + 1}`,
+                        question: text,
+                        options,
+                        ...(raw.multiSelect === true ? { multiSelect: true } : {}),
+                      },
+                    ];
+                  })
+                : [];
+              Effect.runSync(
+                publish({
+                  type: "user-input.requested",
+                  ...stamp(threadId, turnId),
+                  requestId,
+                  payload: { questions },
+                }),
+              );
+              pendingUserInputs.set(String(requestId), { child, threadId, turnId });
+            },
           },
         });
         assistantSegments.finish(result.response);
@@ -838,6 +969,16 @@ export const makeSparkyAdapter = (options: SparkyAdapterOptions) =>
           Effect.sync(() => {
             activeChildren.delete(childKey);
             activeFibers.delete(childKey);
+            for (const [requestId, pending] of pendingRequests) {
+              if (pending.threadId === threadId && pending.turnId === turnId) {
+                pendingRequests.delete(requestId);
+              }
+            }
+            for (const [requestId, pending] of pendingUserInputs) {
+              if (pending.threadId === threadId && pending.turnId === turnId) {
+                pendingUserInputs.delete(requestId);
+              }
+            }
           }),
         ),
       );
@@ -926,7 +1067,15 @@ export const makeSparkyAdapter = (options: SparkyAdapterOptions) =>
             model,
             updatedAt: new Date().toISOString(),
           };
-          const fiber = yield* executeTurn(state, turnId, prompt, model, reasoningEffort).pipe(
+          const fiber = yield* executeTurn(
+            state,
+            turnId,
+            prompt,
+            model,
+            reasoningEffort,
+            state.session.runtimeMode,
+            input.interactionMode ?? "default",
+          ).pipe(
             Effect.forkIn(adapterScope),
           );
           activeFibers.set(`${input.threadId}:${turnId}`, fiber);
@@ -949,26 +1098,68 @@ export const makeSparkyAdapter = (options: SparkyAdapterOptions) =>
           });
         });
       },
-      respondToRequest: (threadId) =>
-        sessions.has(threadId)
-          ? Effect.fail(
-              new ProviderAdapterValidationError({
-                provider: PROVIDER,
-                operation: "respondToRequest",
-                issue: "Sparky handles tool execution inside its own runtime.",
-              }),
-            )
-          : missingSession(threadId),
-      respondToUserInput: (threadId) =>
-        sessions.has(threadId)
-          ? Effect.fail(
-              new ProviderAdapterValidationError({
-                provider: PROVIDER,
-                operation: "respondToUserInput",
-                issue: "Sparky does not expose structured follow-up requests.",
-              }),
-            )
-          : missingSession(threadId),
+      respondToRequest: (threadId, requestId, decision) => {
+        if (!sessions.has(threadId)) return missingSession(threadId);
+        const pending = pendingRequests.get(String(requestId));
+        if (!pending || pending.threadId !== threadId) {
+          return Effect.fail(
+            new ProviderAdapterValidationError({
+              provider: PROVIDER,
+              operation: "respondToRequest",
+              issue: `Unknown pending approval request: ${requestId}`,
+            }),
+          );
+        }
+        pendingRequests.delete(String(requestId));
+        return Effect.sync(() => {
+          pending.child.stdin?.write(
+            `${JSON.stringify({
+              type: "approval.response",
+              requestId: String(requestId),
+              decision,
+            })}\n`,
+          );
+          Effect.runSync(
+            publish({
+              type: "request.resolved",
+              ...stamp(threadId, pending.turnId),
+              requestId: RuntimeRequestId.make(String(requestId)),
+              payload: { requestType: pending.requestType, decision },
+            }),
+          );
+        });
+      },
+      respondToUserInput: (threadId, requestId, answers: ProviderUserInputAnswers) => {
+        if (!sessions.has(threadId)) return missingSession(threadId);
+        const pending = pendingUserInputs.get(String(requestId));
+        if (!pending || pending.threadId !== threadId) {
+          return Effect.fail(
+            new ProviderAdapterValidationError({
+              provider: PROVIDER,
+              operation: "respondToUserInput",
+              issue: `Unknown pending user-input request: ${requestId}`,
+            }),
+          );
+        }
+        pendingUserInputs.delete(String(requestId));
+        return Effect.sync(() => {
+          pending.child.stdin?.write(
+            `${JSON.stringify({
+              type: "user-input.response",
+              requestId: String(requestId),
+              answers,
+            })}\n`,
+          );
+          Effect.runSync(
+            publish({
+              type: "user-input.resolved",
+              ...stamp(threadId, pending.turnId),
+              requestId: RuntimeRequestId.make(String(requestId)),
+              payload: { answers },
+            }),
+          );
+        });
+      },
       stopSession: (threadId) =>
         Effect.sync(() => {
           for (const [key, child] of activeChildren) {
