@@ -81,6 +81,7 @@ jobs:
           gh release upload "$RELEASE_TAG" release/Sparky-x64.dmg --clobber || true
           gh release upload "$RELEASE_TAG" release/Sparky-x64.dmg.blockmap --clobber || true
           gh release upload "$RELEASE_TAG" release/Sparky-x64.zip --clobber || true
+          gh release upload "$RELEASE_TAG" release/latest-mac.yml --clobber || true
         env:
           GH_TOKEN: ${{ github.token }}
 
@@ -154,6 +155,7 @@ jobs:
           gh release upload "$RELEASE_TAG" release/Sparky-arm64.dmg --clobber || true
           gh release upload "$RELEASE_TAG" release/Sparky-arm64.dmg.blockmap --clobber || true
           gh release upload "$RELEASE_TAG" release/Sparky-arm64.zip --clobber || true
+          gh release upload "$RELEASE_TAG" release/latest-mac.yml --clobber || true
         env:
           GH_TOKEN: ${{ github.token }}
 
