@@ -1,4 +1,5 @@
-// Sparky's public download and desktop-update router. Artifacts live on AWS.
+// Sparky's public download and desktop-update router. GitHub Releases is the
+// primary origin; the existing S3 release remains an explicit rollback path.
 
 const PUBLIC_CACHE_CONTROL = "no-store, max-age=0";
 const PLATFORM_ALIASES = new Map([
@@ -68,20 +69,28 @@ function validateManifest(raw) {
   return { ...raw, files };
 }
 
+async function fetchManifest(url, label) {
+  const response = await fetch(requiredHttpsUrl(url, `${label} release manifest`), {
+    headers: { accept: "application/json" },
+    cf: { cacheTtl: 10, cacheEverything: true },
+  });
+  if (!response.ok) throw new Error(`HTTP ${response.status}`);
+  return validateManifest(await response.json());
+}
+
 async function loadManifest(env) {
-  const manifestUrl = env.AWS_RELEASE_MANIFEST_URL?.trim();
-  if (!manifestUrl) return releaseConfig(env);
-  try {
-    const response = await fetch(requiredHttpsUrl(manifestUrl, "AWS_RELEASE_MANIFEST_URL"), {
-      headers: { accept: "application/json" },
-      cf: { cacheTtl: 10, cacheEverything: true },
-    });
-    if (!response.ok) throw new Error(`HTTP ${response.status}`);
-    return validateManifest(await response.json());
-  } catch (error) {
-    console.error(JSON.stringify({ event: "release_manifest_fetch_failed", message: error instanceof Error ? error.message : String(error) }));
-    return releaseConfig(env);
+  const candidates = [
+    ["GitHub", env.GITHUB_RELEASE_MANIFEST_URL?.trim()],
+    ["AWS", env.AWS_RELEASE_MANIFEST_URL?.trim()],
+  ].filter(([, url]) => url);
+  for (const [label, url] of candidates) {
+    try {
+      return await fetchManifest(url, label);
+    } catch (error) {
+      console.error(JSON.stringify({ event: "release_manifest_fetch_failed", source: label, message: error instanceof Error ? error.message : String(error) }));
+    }
   }
+  return releaseConfig(env);
 }
 
 function publicManifest(release) {
@@ -113,7 +122,8 @@ function updateRequest(path) {
   const decoded = suffix.split("/").map(decodeURIComponent);
   if (decoded.some((part) => !part || part === "." || part === ".." || part.includes("\\"))) return null;
   if (decoded.length === 1) {
-    return { platform: decoded[0] === "latest-mac.yml" ? "macos-arm64" : "windows-x64", name: decoded[0] };
+    const platform = decoded[0] === "latest-mac-x64.yml" ? "macos-x64" : decoded[0].startsWith("latest-mac") ? "macos-arm64" : "windows-x64";
+    return { platform, name: decoded[0] };
   }
   if (decoded[0] === "windows" && decoded.length === 2) return { platform: "windows-x64", name: decoded[1] };
   if (decoded[0] === "macos" && decoded.length === 3 && (decoded[1] === "arm64" || decoded[1] === "x64")) {
@@ -139,7 +149,10 @@ async function handleRequest(request, env) {
   if (path.startsWith("/get/updates/")) {
     const requested = updateRequest(path);
     if (!requested) return errorResponse("Update asset not found.", 404);
-    const file = release.files.find((candidate) => candidate.platform === requested.platform && candidate.name === requested.name);
+    const compatibleNames = [requested.name];
+    if (requested.name === "latest-mac.yml" && requested.platform === "macos-arm64") compatibleNames.unshift("latest-mac-arm64.yml");
+    if (requested.name === "latest-mac.yml" && requested.platform === "macos-x64") compatibleNames.unshift("latest-mac-x64.yml");
+    const file = release.files.find((candidate) => candidate.platform === requested.platform && compatibleNames.includes(candidate.name));
     return file ? redirect(file.url) : errorResponse("Update asset not found.", 404);
   }
   if (path !== "/get" && path !== "/") return errorResponse("Not found.", 404);

@@ -19,7 +19,7 @@ const env = {
   RELEASE_MAC_X64_SHA256: "X64HASH",
 };
 
-test("the public Windows download redirects to the AWS installer", async () => {
+test("the public Windows download redirects to the configured release installer", async () => {
   const response = await handleRequest(new Request("https://sparky.llc/get?platform=windows"), env);
   assert.equal(response.status, 302);
   assert.equal(response.headers.get("location"), "https://downloads.example.test/releases/0.0.28/windows/Sparky.exe");
@@ -47,7 +47,7 @@ test("the manifest describes the local launch build", async () => {
   assert.deepEqual(body.files.slice(1).map((file) => file.sha256), [env.RELEASE_MAC_ARM64_SHA256, env.RELEASE_MAC_X64_SHA256]);
 });
 
-test("the desktop updater resolves only known AWS release assets", async () => {
+test("the desktop updater resolves only known release assets", async () => {
   const latest = await handleRequest(new Request("https://sparky.llc/get/updates/latest.yml"), env);
   assert.equal(latest.status, 302);
   assert.equal(latest.headers.get("location"), "https://downloads.example.test/releases/0.0.28/latest.yml");
@@ -59,11 +59,14 @@ test("the desktop updater resolves only known AWS release assets", async () => {
 test("architecture-specific updater paths cannot cross platforms", () => {
   assert.deepEqual(updateRequest("/get/updates/windows/latest.yml"), { platform: "windows-x64", name: "latest.yml" });
   assert.deepEqual(updateRequest("/get/updates/macos/arm64/latest-mac.yml"), { platform: "macos-arm64", name: "latest-mac.yml" });
+  assert.deepEqual(updateRequest("/get/updates/macos/arm64/latest-mac-arm64.yml"), { platform: "macos-arm64", name: "latest-mac-arm64.yml" });
+  assert.deepEqual(updateRequest("/get/updates/macos/x64/latest-mac-x64.yml"), { platform: "macos-x64", name: "latest-mac-x64.yml" });
+  assert.deepEqual(updateRequest("/get/updates/latest-mac-x64.yml"), { platform: "macos-x64", name: "latest-mac-x64.yml" });
   assert.deepEqual(updateRequest("/get/updates/macos/x64/Sparky-x64.zip"), { platform: "macos-x64", name: "Sparky-x64.zip" });
   assert.equal(updateRequest("/get/updates/macos/arm64/../secret"), null);
 });
 
-test("dynamic AWS manifests require complete HTTPS file metadata", () => {
+test("dynamic release manifests require complete HTTPS file metadata", () => {
   const manifest = validateManifest({
     version: "0.0.29",
     files: [{
@@ -83,7 +86,7 @@ test("beta never replaces the stable launch build", async () => {
   assert.equal(response.status, 404);
 });
 
-test("invalid AWS release configuration fails closed", async () => {
+test("invalid fallback release configuration fails closed", async () => {
   assert.throws(() => releaseConfig({ ...env, AWS_RELEASE_BASE_URL: "http://insecure.example" }), /configured with HTTPS/u);
   const response = await worker.fetch(new Request("https://sparky.llc/get"), {});
   assert.equal(response.status, 502);

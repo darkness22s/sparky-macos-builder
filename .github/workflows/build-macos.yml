@@ -5,20 +5,26 @@ on:
     tags:
       - 'v*'
   workflow_dispatch:
+    inputs:
+      release_tag:
+        description: Existing or new release tag to build and publish (for example v1.0.4)
+        required: false
+        type: string
 
 permissions:
   contents: write
 
 jobs:
   prepare-release:
-    if: startsWith(github.ref, 'refs/tags/v')
+    if: startsWith(github.ref, 'refs/tags/v') || inputs.release_tag != ''
     runs-on: ubuntu-latest
     steps:
       - name: Create draft GitHub release
         run: |
-          gh release view "${GITHUB_REF_NAME}" --repo "${GITHUB_REPOSITORY}" >/dev/null 2>&1 || gh release create "${GITHUB_REF_NAME}" --repo "${GITHUB_REPOSITORY}" --draft --title "Sparky ${GITHUB_REF_NAME#v}" --notes "Sparky ${GITHUB_REF_NAME#v} desktop installers"
+          gh release view "$RELEASE_TAG" --repo "${GITHUB_REPOSITORY}" >/dev/null 2>&1 || gh release create "$RELEASE_TAG" --repo "${GITHUB_REPOSITORY}" --draft --title "Sparky ${RELEASE_TAG#v}" --notes "Sparky ${RELEASE_TAG#v} desktop installers"
         env:
           GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ${{ inputs.release_tag || github.ref_name }}
 
   build-macos-x64:
     needs: [prepare-release]
@@ -72,17 +78,19 @@ jobs:
           CSC_KEY_PASSWORD: ${{ secrets.CSC_KEY_PASSWORD }}
 
       - name: Upload DMG to release
-        if: startsWith(github.ref, 'refs/tags/v')
+        if: startsWith(github.ref, 'refs/tags/v') || inputs.release_tag != ''
         run: |
-          gh release upload "${GITHUB_REF_NAME}" t3code-main/t3code-main/release/Sparky-x64.dmg --repo "${GITHUB_REPOSITORY}" --clobber
-          gh release upload "${GITHUB_REF_NAME}" t3code-main/t3code-main/release/Sparky-x64.dmg.blockmap --repo "${GITHUB_REPOSITORY}" --clobber
-          gh release upload "${GITHUB_REF_NAME}" t3code-main/t3code-main/release/Sparky-x64.zip --repo "${GITHUB_REPOSITORY}" --clobber
-          gh release upload "${GITHUB_REF_NAME}" t3code-main/t3code-main/release/latest-mac.yml --repo "${GITHUB_REPOSITORY}" --clobber
+          cp t3code-main/t3code-main/release/latest-mac.yml t3code-main/t3code-main/release/latest-mac-x64.yml
+          gh release upload "$RELEASE_TAG" t3code-main/t3code-main/release/Sparky-x64.dmg --repo "${GITHUB_REPOSITORY}" --clobber
+          gh release upload "$RELEASE_TAG" t3code-main/t3code-main/release/Sparky-x64.dmg.blockmap --repo "${GITHUB_REPOSITORY}" --clobber
+          gh release upload "$RELEASE_TAG" t3code-main/t3code-main/release/Sparky-x64.zip --repo "${GITHUB_REPOSITORY}" --clobber
+          gh release upload "$RELEASE_TAG" t3code-main/t3code-main/release/latest-mac-x64.yml --repo "${GITHUB_REPOSITORY}" --clobber
         env:
           GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ${{ inputs.release_tag || github.ref_name }}
 
       - name: Upload DMG to temp release (workflow_dispatch)
-        if: github.event_name == 'workflow_dispatch'
+        if: github.event_name == 'workflow_dispatch' && inputs.release_tag == ''
         run: |
           RELEASE_TAG="preview-${GITHUB_RUN_ID}-x64"
           gh release create "$RELEASE_TAG" t3code-main/t3code-main/release/Sparky-x64.dmg --repo "${GITHUB_REPOSITORY}" --title "Sparky macOS x64 (preview)" --notes "Preview build from workflow #${GITHUB_RUN_ID}" --prerelease || true
@@ -144,17 +152,19 @@ jobs:
           CSC_KEY_PASSWORD: ${{ secrets.CSC_KEY_PASSWORD }}
 
       - name: Upload DMG to release
-        if: startsWith(github.ref, 'refs/tags/v')
+        if: startsWith(github.ref, 'refs/tags/v') || inputs.release_tag != ''
         run: |
-          gh release upload "${GITHUB_REF_NAME}" t3code-main/t3code-main/release/Sparky-arm64.dmg --repo "${GITHUB_REPOSITORY}" --clobber
-          gh release upload "${GITHUB_REF_NAME}" t3code-main/t3code-main/release/Sparky-arm64.dmg.blockmap --repo "${GITHUB_REPOSITORY}" --clobber
-          gh release upload "${GITHUB_REF_NAME}" t3code-main/t3code-main/release/Sparky-arm64.zip --repo "${GITHUB_REPOSITORY}" --clobber
-          gh release upload "${GITHUB_REF_NAME}" t3code-main/t3code-main/release/latest-mac.yml --repo "${GITHUB_REPOSITORY}" --clobber
+          cp t3code-main/t3code-main/release/latest-mac.yml t3code-main/t3code-main/release/latest-mac-arm64.yml
+          gh release upload "$RELEASE_TAG" t3code-main/t3code-main/release/Sparky-arm64.dmg --repo "${GITHUB_REPOSITORY}" --clobber
+          gh release upload "$RELEASE_TAG" t3code-main/t3code-main/release/Sparky-arm64.dmg.blockmap --repo "${GITHUB_REPOSITORY}" --clobber
+          gh release upload "$RELEASE_TAG" t3code-main/t3code-main/release/Sparky-arm64.zip --repo "${GITHUB_REPOSITORY}" --clobber
+          gh release upload "$RELEASE_TAG" t3code-main/t3code-main/release/latest-mac-arm64.yml --repo "${GITHUB_REPOSITORY}" --clobber
         env:
           GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ${{ inputs.release_tag || github.ref_name }}
 
       - name: Upload DMG to temp release (workflow_dispatch)
-        if: github.event_name == 'workflow_dispatch'
+        if: github.event_name == 'workflow_dispatch' && inputs.release_tag == ''
         run: |
           RELEASE_TAG="preview-${GITHUB_RUN_ID}-arm64"
           gh release create "$RELEASE_TAG" t3code-main/t3code-main/release/Sparky-arm64.dmg --repo "${GITHUB_REPOSITORY}" --title "Sparky macOS arm64 (preview)" --notes "Preview build from workflow #${GITHUB_RUN_ID}" --prerelease || true
@@ -209,17 +219,18 @@ jobs:
           SPARKY_UPDATE_URL: https://sparky.llc/get/updates/windows
 
       - name: Upload EXE to release
-        if: startsWith(github.ref, 'refs/tags/v')
+        if: startsWith(github.ref, 'refs/tags/v') || inputs.release_tag != ''
         shell: pwsh
         run: |
-          gh release upload "$env:GITHUB_REF_NAME" t3code-main/t3code-main/release/Sparky-x64.exe --repo "$env:GITHUB_REPOSITORY" --clobber
-          gh release upload "$env:GITHUB_REF_NAME" t3code-main/t3code-main/release/Sparky-x64.exe.blockmap --repo "$env:GITHUB_REPOSITORY" --clobber
-          gh release upload "$env:GITHUB_REF_NAME" t3code-main/t3code-main/release/latest.yml --repo "$env:GITHUB_REPOSITORY" --clobber
+          gh release upload "$env:RELEASE_TAG" t3code-main/t3code-main/release/Sparky-x64.exe --repo "$env:GITHUB_REPOSITORY" --clobber
+          gh release upload "$env:RELEASE_TAG" t3code-main/t3code-main/release/Sparky-x64.exe.blockmap --repo "$env:GITHUB_REPOSITORY" --clobber
+          gh release upload "$env:RELEASE_TAG" t3code-main/t3code-main/release/latest.yml --repo "$env:GITHUB_REPOSITORY" --clobber
         env:
           GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ${{ inputs.release_tag || github.ref_name }}
 
       - name: Upload EXE to temp release (workflow_dispatch)
-        if: github.event_name == 'workflow_dispatch'
+        if: github.event_name == 'workflow_dispatch' && inputs.release_tag == ''
         shell: pwsh
         run: |
           $RELEASE_TAG = "preview-${env:GITHUB_RUN_ID}-win"
@@ -229,11 +240,42 @@ jobs:
 
   release:
     needs: [build-macos-x64, build-macos-arm64, build-windows]
-    if: startsWith(github.ref, 'refs/tags/v')
+    if: startsWith(github.ref, 'refs/tags/v') || inputs.release_tag != ''
     runs-on: ubuntu-latest
     steps:
-      - name: Finalize release
-        run: |
-          gh release edit "${GITHUB_REF_NAME}" --repo "${GITHUB_REPOSITORY}" --draft=false --latest
+      - uses: actions/checkout@v4
+
+      - name: Remove obsolete shared macOS metadata asset
+        run: gh release delete-asset "$RELEASE_TAG" latest-mac.yml --repo "$GITHUB_REPOSITORY" --yes || true
         env:
           GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ${{ inputs.release_tag || github.ref_name }}
+
+      - name: Download release assets for verification
+        run: |
+          rm -rf release-assets
+          mkdir release-assets
+          gh release download "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --dir release-assets
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ${{ inputs.release_tag || github.ref_name }}
+
+      - name: Generate release manifest and checksums
+        run: node scripts/generate-release-manifest.mjs --dir release-assets --repo "$GITHUB_REPOSITORY" --tag "$RELEASE_TAG" --output release-assets/sparky-release-manifest.json --checksums release-assets/SHA256SUMS.txt
+        env:
+          RELEASE_TAG: ${{ inputs.release_tag || github.ref_name }}
+
+      - name: Upload release manifest and checksums
+        run: |
+          gh release upload "$RELEASE_TAG" release-assets/sparky-release-manifest.json --repo "$GITHUB_REPOSITORY" --clobber
+          gh release upload "$RELEASE_TAG" release-assets/SHA256SUMS.txt --repo "$GITHUB_REPOSITORY" --clobber
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ${{ inputs.release_tag || github.ref_name }}
+
+      - name: Finalize release
+        run: |
+          gh release edit "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --draft=false --latest
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ${{ inputs.release_tag || github.ref_name }}
