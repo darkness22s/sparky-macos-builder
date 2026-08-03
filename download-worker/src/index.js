@@ -74,13 +74,21 @@ function githubReleaseConfig(env, baseUrl) {
     file("Sparky-x64.exe", "windows-x64", Number(env.RELEASE_WINDOWS_SIZE), "application/x-msdownload", env.RELEASE_WINDOWS_SHA256),
     file("Sparky-x64.exe.blockmap", "windows-x64", Number(env.RELEASE_WINDOWS_BLOCKMAP_SIZE), "application/octet-stream", env.RELEASE_WINDOWS_BLOCKMAP_SHA256),
     file("latest.yml", "windows-x64", Number(env.RELEASE_WINDOWS_YML_SIZE), "text/yaml", env.RELEASE_WINDOWS_YML_SHA256),
-    file("Sparky-arm64.dmg", "macos-arm64", Number(env.RELEASE_MAC_ARM64_SIZE), "application/x-apple-diskimage", env.RELEASE_MAC_ARM64_SHA256),
-    file("Sparky-arm64.dmg.blockmap", "macos-arm64", Number(env.RELEASE_MAC_ARM64_BLOCKMAP_SIZE), "application/octet-stream", env.RELEASE_MAC_ARM64_BLOCKMAP_SHA256),
-    file("latest-mac.yml", "macos-arm64", Number(env.RELEASE_MAC_ARM64_YML_SIZE), "text/yaml", env.RELEASE_MAC_ARM64_YML_SHA256),
-    file("Sparky-x64.dmg", "macos-x64", Number(env.RELEASE_MAC_X64_SIZE), "application/x-apple-diskimage", env.RELEASE_MAC_X64_SHA256),
-    file("Sparky-x64.dmg.blockmap", "macos-x64", Number(env.RELEASE_MAC_X64_BLOCKMAP_SIZE), "application/octet-stream", env.RELEASE_MAC_X64_BLOCKMAP_SHA256),
-    file("latest-mac.yml", "macos-x64", Number(env.RELEASE_MAC_X64_YML_SIZE), "text/yaml", env.RELEASE_MAC_X64_YML_SHA256),
   ];
+  if (env.RELEASE_MAC_ARM64_SIZE?.trim()) {
+    files.push(
+      file("Sparky-arm64.dmg", "macos-arm64", Number(env.RELEASE_MAC_ARM64_SIZE), "application/x-apple-diskimage", env.RELEASE_MAC_ARM64_SHA256),
+      file("Sparky-arm64.dmg.blockmap", "macos-arm64", Number(env.RELEASE_MAC_ARM64_BLOCKMAP_SIZE), "application/octet-stream", env.RELEASE_MAC_ARM64_BLOCKMAP_SHA256),
+      file("latest-mac.yml", "macos-arm64", Number(env.RELEASE_MAC_ARM64_YML_SIZE), "text/yaml", env.RELEASE_MAC_ARM64_YML_SHA256),
+    );
+  }
+  if (env.RELEASE_MAC_X64_SIZE?.trim()) {
+    files.push(
+      file("Sparky-x64.dmg", "macos-x64", Number(env.RELEASE_MAC_X64_SIZE), "application/x-apple-diskimage", env.RELEASE_MAC_X64_SHA256),
+      file("Sparky-x64.dmg.blockmap", "macos-x64", Number(env.RELEASE_MAC_X64_BLOCKMAP_SIZE), "application/octet-stream", env.RELEASE_MAC_X64_BLOCKMAP_SHA256),
+      file("latest-mac.yml", "macos-x64", Number(env.RELEASE_MAC_X64_YML_SIZE), "text/yaml", env.RELEASE_MAC_X64_YML_SHA256),
+    );
+  }
   return { schemaVersion: 0, id: version, version, name: `Sparky ${version}`, channel: "release", changelog: env.RELEASE_CHANGELOG?.trim() || "", publishedAt: env.RELEASE_PUBLISHED_AT?.trim() || null, files };
 }
 
@@ -214,6 +222,7 @@ async function handleRequest(request, env, executionContext) {
   if (request.method === "OPTIONS") return new Response(null, { status: 204, headers: publicHeaders() });
   if (request.method !== "GET" && request.method !== "HEAD") return errorResponse("Method not allowed.", 405);
   if (url.searchParams.get("channel") === "beta") return errorResponse("No published beta release.", 404);
+  if (env.DOWNLOADS_DISABLED === "true") return errorResponse("Downloads are temporarily unavailable.", 503);
 
   const release = await loadManifest(env);
   if (path === "/get/manifest") return json(publicManifest(release));

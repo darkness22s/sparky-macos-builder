@@ -230,6 +230,6 @@ jobs:
     steps:
       - name: Finalize release
         run: |
-          gh release edit "${GITHUB_REF_NAME}" --draft=false --latest
+          gh release edit "${GITHUB_REF_NAME}" --repo "${GITHUB_REPOSITORY}" --draft=false --latest
         env:
           GH_TOKEN: ${{ github.token }}
