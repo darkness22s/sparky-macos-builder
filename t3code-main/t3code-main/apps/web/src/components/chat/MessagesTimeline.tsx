@@ -54,6 +54,7 @@ import {
   MessageCircleIcon,
   MousePointerClickIcon,
   PaintbrushIcon,
+  SearchIcon,
   MinusIcon,
   SquarePenIcon,
   TerminalIcon,
@@ -1804,6 +1805,9 @@ type WorkEntryIconName =
   | "globe"
   | "hammer"
   | "message-circle"
+  | "mouse-pointer-click"
+  | "paintbrush"
+  | "search"
   | "square-pen"
   | "terminal"
   | "wrench"
@@ -1826,6 +1830,12 @@ function WorkEntryIconSvg({ name, className }: { name: WorkEntryIconName; classN
       return <HammerIcon className={className} aria-hidden />;
     case "message-circle":
       return <MessageCircleIcon className={className} aria-hidden />;
+    case "mouse-pointer-click":
+      return <MousePointerClickIcon className={className} aria-hidden />;
+    case "paintbrush":
+      return <PaintbrushIcon className={className} aria-hidden />;
+    case "search":
+      return <SearchIcon className={className} aria-hidden />;
     case "square-pen":
       return <SquarePenIcon className={className} aria-hidden />;
     case "terminal":
@@ -1931,6 +1941,19 @@ function workEntryIconName(workEntry: TimelineWorkEntry): WorkEntryIconName {
   if (workEntry.requestKind === "file-read") return "eye";
   if (workEntry.requestKind === "file-change") return "square-pen";
 
+  // MCP tools carry their real name in the title. Resolve these before the
+  // broad MCP category so browser/search tools do not all look like generic
+  // wrench calls in the timeline.
+  const toolName = (workEntry.toolTitle ?? workEntry.label)
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/gu, "_");
+  if (toolName.includes("web_search")) return "search";
+  if (toolName.includes("preview_open")) return "globe";
+  if (toolName.includes("preview_navigate")) return "mouse-pointer-click";
+  if (toolName.includes("preview_snapshot") || toolName.includes("preview_status")) return "eye";
+  if (toolName.includes("preview_click") || toolName.includes("preview_type")) return "mouse-pointer-click";
+  if (toolName.includes("preview_")) return "paintbrush";
+
   if (workEntry.itemType === "command_execution" || workEntry.command) {
     return "terminal";
   }
@@ -1999,7 +2022,7 @@ const SimpleWorkEntryRow = memo(function SimpleWorkEntryRow(props: {
       ? "text-destructive"
       : showDestructiveRowStyle
         ? "text-destructive"
-        : workEntry.tone === "tool" || showFailedIndicator
+        : showFailedIndicator
           ? "text-muted-foreground/65"
           : iconConfig.className,
   );
@@ -2041,7 +2064,7 @@ const SimpleWorkEntryRow = memo(function SimpleWorkEntryRow(props: {
         <span className={iconWrapperClass}>
           <WorkEntryIconSvg
             name={entryIconName}
-            className="block size-3.5 shrink-0 stroke-[1.8] opacity-80"
+            className="block size-3.5 shrink-0 stroke-[2] opacity-95"
           />
         </span>
         <div className="flex min-w-0 flex-1 items-center gap-1.5">
