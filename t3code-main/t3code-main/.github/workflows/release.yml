@@ -321,6 +321,8 @@ jobs:
       T3CODE_CLERK_JWT_TEMPLATE: ${{ needs.relay_public_config.outputs.clerk_jwt_template }}
       T3CODE_CLERK_CLI_OAUTH_CLIENT_ID: ${{ needs.relay_public_config.outputs.clerk_cli_oauth_client_id }}
       T3CODE_RELAY_URL: ${{ needs.relay_public_config.outputs.relay_url }}
+      # Repository variable: deployed Convex site URL for sparky-analytics-admin.
+      SPARKY_UPDATE_URL: ${{ vars.SPARKY_UPDATE_SITE_URL }}${{ matrix.update_path }}
     strategy:
       fail-fast: false
       matrix:
@@ -330,11 +332,13 @@ jobs:
             platform: mac
             target: dmg
             arch: arm64
+            update_path: /updates/macos/arm64
           - label: macOS x64
             runner: blacksmith-12vcpu-macos-26
             platform: mac
             target: dmg
             arch: x64
+            update_path: /updates/macos/x64
           - label: Linux x64
             runner: blacksmith-32vcpu-ubuntu-2404
             platform: linux
@@ -345,6 +349,7 @@ jobs:
             platform: win
             target: nsis
             arch: x64
+            update_path: /updates/windows
           # - label: Windows arm64
           #   runner: windows-11-arm
           #   platform: win

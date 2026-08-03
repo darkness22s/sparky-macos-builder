@@ -1,12 +1,17 @@
 import { defineSchema, defineTable } from "convex/server";
 import { v } from "convex/values";
 
-const source = v.union(v.literal("site"), v.literal("app"));
+const source = v.union(v.literal("site"), v.literal("app"), v.literal("edge"));
 const eventKind = v.union(
   v.literal("page_view"),
   v.literal("heartbeat"),
   v.literal("download"),
+  v.literal("download_page_open"),
+  v.literal("download_click"),
+  v.literal("download_request"),
+  v.literal("download_error"),
   v.literal("demo_interaction"),
+  v.literal("desktop_render_interaction"),
   v.literal("app_launch"),
 );
 const channel = v.union(v.literal("release"), v.literal("beta"));
@@ -26,6 +31,7 @@ const releaseFile = v.object({
   contentType: v.string(),
   platform: v.optional(releasePlatform),
   awsKey: v.optional(v.string()),
+  publicUrl: v.optional(v.string()),
   sha256: v.optional(v.string()),
   uploaded: v.boolean(),
   chunks: v.array(releaseChunk),
@@ -41,6 +47,22 @@ export default defineSchema({
     label: v.optional(v.string()),
     at: v.number(),
     engagedMs: v.optional(v.number()),
+    downloadId: v.optional(v.string()),
+    requestId: v.optional(v.string()),
+    platform: v.optional(v.string()),
+    release: v.optional(v.string()),
+    file: v.optional(v.string()),
+    outcome: v.optional(v.string()),
+    referrer: v.optional(v.string()),
+    browser: v.optional(v.string()),
+    os: v.optional(v.string()),
+    device: v.optional(v.string()),
+    country: v.optional(v.string()),
+    colo: v.optional(v.string()),
+    language: v.optional(v.string()),
+    timezone: v.optional(v.string()),
+    viewport: v.optional(v.string()),
+    status: v.optional(v.number()),
   })
     .index("by_session_id", ["sessionId"])
     .index("by_at", ["at"])
@@ -74,6 +96,10 @@ export default defineSchema({
     sessions: v.number(),
     pageViews: v.number(),
     downloads: v.number(),
+    downloadClicks: v.optional(v.number()),
+    downloadPageOpens: v.optional(v.number()),
+    downloadRequests: v.optional(v.number()),
+    downloadErrors: v.optional(v.number()),
     demoInteractions: v.number(),
     engagedMs: v.number(),
     appUsers: v.number(),

@@ -46,6 +46,11 @@ describe("discoverSparkyModels", () => {
               { id: "high" },
             ],
             defaultReasoningEffort: "medium",
+            contextWindows: [
+              { id: "128k", tokens: 128_000 },
+              { id: "1m", tokens: 1_000_000 },
+            ],
+            defaultContextWindowTokens: 1_000_000,
           },
         ],
       );
@@ -59,6 +64,20 @@ describe("discoverSparkyModels", () => {
           (descriptor) => descriptor.id === "reasoningEffort",
         ),
       ).toBeDefined();
+      expect(
+        result.models[0]?.capabilities?.optionDescriptors?.find(
+          (descriptor) => descriptor.id === "contextWindow",
+        ),
+      ).toEqual({
+        id: "contextWindow",
+        label: "Context Window",
+        type: "select",
+        options: [
+          { id: "128k", label: "128k" },
+          { id: "1m", label: "1M", isDefault: true },
+        ],
+        currentValue: "1m",
+      });
     } finally {
       NodeFS.rmSync(authDirectory, { recursive: true, force: true });
     }
@@ -70,11 +89,28 @@ describe("discoverSparkyModels", () => {
       const url = String(input);
       requests.push({ url, headers: new Headers(init?.headers) });
       if (url.startsWith("https://api.openai.com/")) {
-        return jsonResponse({ data: [{ id: "gpt-test" }] });
+        return jsonResponse({
+          data: [
+            {
+              id: "gpt-test",
+              supportedReasoningEfforts: ["low", "high"],
+              defaultReasoningEffort: "unsupported",
+              context_window: 64_000,
+            },
+          ],
+        });
       }
       if (url.startsWith("https://api.anthropic.com/")) {
         return jsonResponse({
-          data: [{ id: "claude-test", display_name: "Claude Test" }],
+          data: [
+            {
+              id: "claude-test",
+              display_name: "Claude Test",
+              supported_reasoning_efforts: ["medium"],
+              default_reasoning_effort: "medium",
+              context_window: "200k",
+            },
+          ],
           has_more: false,
         });
       }
@@ -85,6 +121,7 @@ describe("discoverSparkyModels", () => {
               name: "models/gemini-test",
               displayName: "Gemini Test",
               supportedGenerationMethods: ["generateContent"],
+              inputTokenLimit: 1_048_576,
             },
             {
               name: "models/embedding-test",
@@ -93,7 +130,16 @@ describe("discoverSparkyModels", () => {
           ],
         });
       }
-      return jsonResponse({ data: [{ id: "zen-test" }] });
+      return jsonResponse({
+        data: [
+          {
+            id: "zen-test",
+            supported_reasoning_efforts: ["low", "high"],
+            default_reasoning_effort: "high",
+            context_window: "128k",
+          },
+        ],
+      });
     }) as typeof fetch;
 
     const result = await discoverSparkyModels(
@@ -125,6 +171,53 @@ describe("discoverSparkyModels", () => {
         .find((request) => request.url.includes("googleapis.com"))
         ?.headers.get("x-goog-api-key"),
     ).toBe("google-secret");
+
+    const openAi = result.models.find((model) => model.slug === "openai/gpt-test");
+    expect(
+      openAi?.capabilities?.optionDescriptors?.find(
+        (descriptor) => descriptor.id === "reasoningEffort",
+      ),
+    ).toEqual({
+      id: "reasoningEffort",
+      label: "Reasoning",
+      type: "select",
+      options: [
+        { id: "low", label: "Low" },
+        { id: "high", label: "High" },
+      ],
+    });
+    expect(
+      openAi?.capabilities?.optionDescriptors?.find(
+        (descriptor) => descriptor.id === "contextWindow",
+      ),
+    ).toEqual({
+      id: "contextWindow",
+      label: "Context Window",
+      type: "select",
+      options: [{ id: "64k", label: "64k", isDefault: true }],
+      currentValue: "64k",
+    });
+
+    const google = result.models.find((model) => model.slug === "google/gemini-test");
+    expect(
+      google?.capabilities?.optionDescriptors?.find(
+        (descriptor) => descriptor.id === "contextWindow",
+      ),
+    ).toEqual({
+      id: "contextWindow",
+      label: "Context Window",
+      type: "select",
+      options: [{ id: "1048576", label: "1048576", isDefault: true }],
+      currentValue: "1048576",
+    });
+
+    for (const slug of ["anthropic/claude-test", "opencode/zen-test"]) {
+      expect(
+        result.models
+          .find((model) => model.slug === slug)
+          ?.capabilities?.optionDescriptors?.some((descriptor) => descriptor.id === "contextWindow"),
+      ).toBe(true);
+    }
   });
 
   it("keeps successful catalogs when another provider rejects its key", async () => {

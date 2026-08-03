@@ -12,6 +12,7 @@ import {
   ThreadId,
   type ToolLifecycleItemType,
   TurnId,
+  type ProviderInteractionMode,
   type ProviderRuntimeEvent,
   type ProviderSession,
 } from "@t3tools/contracts";
@@ -311,11 +312,23 @@ function parseModelSelection(model: string | undefined): {
   return { provider, model: modelId };
 }
 
-function contextWindowTokensForModel(model: string): number {
-  const normalized = model.toLowerCase();
-  if (normalized.includes("gemini-1.5-pro")) return 1_048_576;
-  if (normalized.includes("claude-3-5-sonnet")) return 200_000;
-  return 128_000;
+export function parseSparkyContextWindowTokens(value: string | undefined): number | undefined {
+  if (!value) return undefined;
+  const normalized = value.trim().toLowerCase().replaceAll(",", "");
+  const match = normalized.match(/^(\d+(?:\.\d+)?)(?:\s*(tokens?|k|m|b))?$/u);
+  if (!match) return undefined;
+  const amount = Number(match[1]);
+  if (!Number.isFinite(amount) || amount <= 0) return undefined;
+  const unit = match[2] ?? "";
+  const multiplier = unit.startsWith("b")
+    ? 1_000_000_000
+    : unit === "m"
+      ? 1_000_000
+      : unit === "k"
+        ? 1_000
+        : 1;
+  const tokens = amount * multiplier;
+  return Number.isSafeInteger(tokens) && tokens > 0 ? tokens : undefined;
 }
 
 const SPARKY_SESSION_ID_PATTERN =
@@ -422,6 +435,8 @@ export function makeSparkyProcessArgs(input: {
   readonly prompt: string;
   readonly model: string;
   readonly reasoningEffort?: string | undefined;
+  readonly contextWindow?: string | undefined;
+  readonly interactionMode?: ProviderInteractionMode | undefined;
   readonly sessionId?: string | undefined;
   readonly customInstructions?: string | undefined;
   readonly mcpUrl?: string | undefined;
@@ -447,6 +462,12 @@ export function makeSparkyProcessArgs(input: {
   if (input.reasoningEffort?.trim()) {
     args.push("--effort", input.reasoningEffort.trim());
   }
+  if (input.contextWindow?.trim()) {
+    args.push("--context-window", input.contextWindow.trim());
+  }
+  if (input.interactionMode) {
+    args.push("--interaction-mode", input.interactionMode);
+  }
   if (input.customInstructions?.trim()) {
     args.push("--append-system-prompt", input.customInstructions.trim());
   }
@@ -463,6 +484,8 @@ function runSparky(input: {
   readonly prompt: string;
   readonly model: string;
   readonly reasoningEffort?: string | undefined;
+  readonly contextWindow?: string | undefined;
+  readonly interactionMode?: ProviderInteractionMode | undefined;
   readonly environment: NodeJS.ProcessEnv;
   readonly activeChildren?: Map<string, SparkyChildProcess> | undefined;
   readonly childKey?: string | undefined;
@@ -575,6 +598,9 @@ export const makeSparkyAdapter = (options: SparkyAdapterOptions) =>
       prompt: string,
       model: string,
       reasoningEffort: string | undefined,
+      contextWindow: string | undefined,
+      contextWindowTokens: number | undefined,
+      interactionMode: ProviderInteractionMode,
     ) => {
       const threadId = state.session.threadId;
       const childKey = `${threadId}:${turnId}`;
@@ -639,6 +665,8 @@ export const makeSparkyAdapter = (options: SparkyAdapterOptions) =>
           prompt,
           model,
           reasoningEffort,
+          contextWindow,
+          interactionMode,
           environment: mcpSession
             ? {
                 ...options.environment,
@@ -672,7 +700,9 @@ export const makeSparkyAdapter = (options: SparkyAdapterOptions) =>
                         0,
                         Math.round(usage.cumulativeTotalTokens),
                       ),
-                      maxTokens: contextWindowTokensForModel(model),
+                      ...(contextWindowTokens !== undefined
+                        ? { maxTokens: contextWindowTokens }
+                        : {}),
                       inputTokens: Math.max(0, Math.round(usage.promptTokens)),
                       outputTokens: Math.max(0, Math.round(usage.completionTokens)),
                       lastUsedTokens: Math.max(0, Math.round(usage.totalTokens)),
@@ -894,6 +924,11 @@ export const makeSparkyAdapter = (options: SparkyAdapterOptions) =>
           const reasoningEffort = input.modelSelection
             ? getModelSelectionStringOptionValue(input.modelSelection, "reasoningEffort")
             : undefined;
+          const contextWindow = input.modelSelection
+            ? getModelSelectionStringOptionValue(input.modelSelection, "contextWindow")
+            : undefined;
+          const contextWindowTokens = parseSparkyContextWindowTokens(contextWindow);
+          const interactionMode = input.interactionMode ?? "default";
           // Check if context compaction is needed
           state.turnCount += 1;
           if (state.turnCount >= COMPACTION_TURN_THRESHOLD && state.session.resumeCursor) {
@@ -926,9 +961,16 @@ export const makeSparkyAdapter = (options: SparkyAdapterOptions) =>
             model,
             updatedAt: new Date().toISOString(),
           };
-          const fiber = yield* executeTurn(state, turnId, prompt, model, reasoningEffort).pipe(
-            Effect.forkIn(adapterScope),
-          );
+          const fiber = yield* executeTurn(
+            state,
+            turnId,
+            prompt,
+            model,
+            reasoningEffort,
+            contextWindow,
+            contextWindowTokens,
+            interactionMode,
+          ).pipe(Effect.forkIn(adapterScope));
           activeFibers.set(`${input.threadId}:${turnId}`, fiber);
           return { threadId: input.threadId, turnId };
         }),

@@ -1,5 +1,5 @@
 use clap::Parser;
-use sparky_agent::{AgentLoop, AgentLoopOptions};
+use sparky_agent::{AgentLoop, AgentLoopOptions, InteractionMode};
 use sparky_ai::{
     codex_auth_status, login_codex, logout_codex, AnthropicProvider, AssistantMessageEvent,
     CodexProvider, GeminiProvider, LlmProvider, OpenAiProvider,
@@ -34,12 +34,22 @@ struct Cli {
     #[arg(long, conflicts_with = "prompt", help = "Read the prompt from stdin")]
     prompt_stdin: bool,
 
+    #[arg(long, help = "Reasoning effort for models that support it")]
+    effort: Option<String>,
+
     #[arg(
         long,
-        value_parser = ["none", "minimal", "low", "medium", "high", "xhigh", "max", "ultra"],
-        help = "Reasoning effort for models that support it"
+        value_parser = ["build", "plan"],
+        default_value = "build",
+        help = "Interaction policy: build may modify the workspace, plan is read-only"
     )]
-    effort: Option<String>,
+    interaction_mode: String,
+
+    #[arg(
+        long,
+        help = "Provider-advertised context window, in tokens or k/m notation"
+    )]
+    context_window: Option<String>,
 
     #[arg(
         short = 'r',
@@ -112,6 +122,38 @@ fn required_api_key(variable: &str) -> anyhow::Result<String> {
         variable
     );
     Ok(value)
+}
+
+fn parse_context_window_tokens(value: Option<&str>) -> anyhow::Result<Option<usize>> {
+    let Some(value) = value.map(str::trim).filter(|value| !value.is_empty()) else {
+        return Ok(None);
+    };
+    let normalized = value.to_ascii_lowercase().replace(',', "");
+    let (number, multiplier) = if let Some(number) = normalized.strip_suffix('b') {
+        (number, 1_000_000_000_f64)
+    } else if let Some(number) = normalized.strip_suffix('m') {
+        (number, 1_000_000_f64)
+    } else if let Some(number) = normalized.strip_suffix('k') {
+        (number, 1_000_f64)
+    } else if let Some(number) = normalized.strip_suffix("tokens") {
+        (number, 1_f64)
+    } else {
+        (normalized.as_str(), 1_f64)
+    };
+    let amount: f64 = number
+        .trim()
+        .parse()
+        .map_err(|_| anyhow::anyhow!("Invalid context window '{value}'"))?;
+    let tokens = amount * multiplier;
+    anyhow::ensure!(
+        tokens.is_finite() && tokens > 0.0 && tokens.fract() == 0.0,
+        "Context window must be a positive whole number of tokens"
+    );
+    anyhow::ensure!(
+        tokens <= usize::MAX as f64,
+        "Context window is too large for this platform"
+    );
+    Ok(Some(tokens as usize))
 }
 
 fn write_stream_event(event: &AssistantMessageEvent) {
@@ -409,6 +451,12 @@ async fn main() -> anyhow::Result<()> {
         );
     }
 
+    let interaction_mode = match cli.interaction_mode.as_str() {
+        "plan" => InteractionMode::Plan,
+        _ => InteractionMode::Build,
+    };
+    let context_window_tokens = parse_context_window_tokens(cli.context_window.as_deref())?;
+
     let loop_options = AgentLoopOptions {
         cwd: cli.cwd.clone(),
         model_name: cli.model.clone(),
@@ -416,6 +464,8 @@ async fn main() -> anyhow::Result<()> {
         temperature: Some(0.7),
         reasoning_effort: cli.effort.clone(),
         append_system_prompt: cli.append_system_prompt.clone(),
+        context_window_tokens,
+        interaction_mode,
     };
 
     let agent_loop = AgentLoop::new(provider, tool_registry, event_bus, loop_options);

@@ -271,7 +271,7 @@ describe("DesktopUpdates", () => {
           yield* TestClock.adjust(Duration.millis(1));
           assert.equal(harness.checkCount(), 1);
 
-          yield* TestClock.adjust(Duration.millis(60_000));
+          yield* TestClock.adjust(Duration.minutes(5));
           assert.equal(harness.checkCount(), 2);
         }),
       );

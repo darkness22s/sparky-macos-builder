@@ -1,6 +1,7 @@
 import {
   type ModelCapabilities,
   type OpenCodeSettings,
+  type ProviderOptionDescriptor,
   type ServerProviderModel,
 } from "@t3tools/contracts";
 import * as Cause from "effect/Cause";
@@ -164,6 +165,35 @@ function inferDefaultAgent(agents: ReadonlyArray<Agent>): string | undefined {
   return agents.find((agent) => agent.name === "build")?.name ?? agents[0]?.name ?? undefined;
 }
 
+function contextWindowOption(
+  model: ProviderListResponse["all"][number]["models"][string],
+): ProviderOptionDescriptor | undefined {
+  const rawLimit = (model as typeof model & { readonly limit?: { readonly context?: unknown } }).limit;
+  const tokens = rawLimit?.context;
+  if (typeof tokens !== "number" || !Number.isSafeInteger(tokens) || tokens <= 0) {
+    return undefined;
+  }
+  const id =
+    tokens % 1_000_000 === 0
+      ? `${tokens / 1_000_000}m`
+      : tokens % 1_000 === 0
+        ? `${tokens / 1_000}k`
+        : String(tokens);
+  return {
+    id: "contextWindow",
+    label: "Context Window",
+    type: "select",
+    options: [
+      {
+        id,
+        label: id.endsWith("m") ? id.replace(/m$/u, "M") : id,
+        isDefault: true,
+      },
+    ],
+    currentValue: id,
+  };
+}
+
 const DEFAULT_OPENCODE_MODEL_CAPABILITIES: ModelCapabilities = createModelCapabilities({
   optionDescriptors: [],
 });
@@ -173,7 +203,13 @@ function openCodeCapabilitiesForModel(input: {
   readonly model: ProviderListResponse["all"][number]["models"][string];
   readonly agents: ReadonlyArray<Agent>;
 }): ModelCapabilities {
-  const variantValues = Object.keys(input.model.variants ?? {});
+  const variants = (input.model.variants ?? {}) as Record<
+    string,
+    { readonly disabled?: boolean } | undefined
+  >;
+  const variantValues = Object.entries(variants)
+    .filter(([, variant]) => variant?.disabled !== true)
+    .map(([value]) => value);
   const defaultVariant = inferDefaultVariant(input.providerID, variantValues);
   const variantOptions = variantValues.map((value) =>
     defaultVariant === value
@@ -189,6 +225,7 @@ function openCodeCapabilitiesForModel(input: {
       ? { id: agent.name, label: titleCaseSlug(agent.name), isDefault: true as const }
       : { id: agent.name, label: titleCaseSlug(agent.name) },
   );
+  const contextWindow = contextWindowOption(input.model);
   return createModelCapabilities({
     optionDescriptors: [
       ...(variantOptions.length > 0
@@ -213,6 +250,7 @@ function openCodeCapabilitiesForModel(input: {
             },
           ]
         : []),
+      ...(contextWindow ? [contextWindow] : []),
     ],
   });
 }

@@ -55,7 +55,8 @@ jobs:
         working-directory: t3code-main/t3code-main
         env:
           NODE_ENV: production
-          SPARKY_UPDATE_URL: https://sparky.llc/get/updates/macos/x64
+          # Repository variable: the deployed Convex site URL for sparky-analytics-admin.
+          SPARKY_UPDATE_URL: ${{ vars.SPARKY_UPDATE_SITE_URL }}/updates/macos/x64
           APPLE_ID: ${{ secrets.APPLE_ID }}
           APPLE_ID_PASSWORD: ${{ secrets.APPLE_ID_PASSWORD }}
           APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
@@ -128,7 +129,7 @@ jobs:
         working-directory: t3code-main/t3code-main
         env:
           NODE_ENV: production
-          SPARKY_UPDATE_URL: https://sparky.llc/get/updates/macos/arm64
+          SPARKY_UPDATE_URL: ${{ vars.SPARKY_UPDATE_SITE_URL }}/updates/macos/arm64
           APPLE_ID: ${{ secrets.APPLE_ID }}
           APPLE_ID_PASSWORD: ${{ secrets.APPLE_ID_PASSWORD }}
           APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
@@ -199,7 +200,7 @@ jobs:
         working-directory: t3code-main/t3code-main
         env:
           NODE_ENV: production
-          SPARKY_UPDATE_URL: https://sparky.llc/get/updates/windows
+          SPARKY_UPDATE_URL: ${{ vars.SPARKY_UPDATE_SITE_URL }}/updates/windows
 
       - name: Upload EXE to release
         if: startsWith(github.ref, 'refs/tags/v')

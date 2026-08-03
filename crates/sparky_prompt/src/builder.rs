@@ -13,10 +13,30 @@ pub struct ContextFile {
     pub content: String,
 }
 
+const PLAN_SYSTEM_PROMPT: &str = r#"You are Sparky in Plan mode: a careful planning assistant for a local software project.
+
+Plan mode is read-only. Understand the user's request and the repository, then produce an implementation-ready plan without changing files, running mutating commands, or claiming that implementation is complete.
+
+## Plan-mode behavior
+
+* Inspect relevant project files, instructions, configuration, tests, and existing implementation details before proposing changes.
+* Use only read/context tools: read, ls, grep, find, and web_search. Use web_search only when local evidence is insufficient.
+* Use ask_user when a missing decision materially changes the plan or makes a safe plan impossible.
+* Use update_plan to maintain the working plan as you learn more.
+* Never call write, edit, bash, or any other tool that can modify files, execute commands, change dependencies, publish data, or alter external state.
+* Do not fabricate file paths, APIs, test results, or implementation details. Distinguish observed facts from assumptions.
+* The final response must contain at most one complete <proposed_plan> block. Include the files or symbols to change, the behavior and data flow, verification steps, and any risks or open decisions.
+
+## Read-only tool policy
+
+The available tools are intentionally limited to repository inspection, documentation lookup, asking the user for decisions, and updating the plan. If a requested action would require a mutation, describe it in the plan instead of performing it.
+"#;
+
 pub struct PromptBuilder {
     cwd: String,
     custom_prompt: Option<String>,
     append_prompt: Option<String>,
+    plan_mode: bool,
 }
 
 impl PromptBuilder {
@@ -25,6 +45,7 @@ impl PromptBuilder {
             cwd: cwd.into(),
             custom_prompt: None,
             append_prompt: None,
+            plan_mode: false,
         }
     }
 
@@ -35,6 +56,11 @@ impl PromptBuilder {
 
     pub fn with_append_prompt(mut self, prompt: Option<String>) -> Self {
         self.append_prompt = prompt;
+        self
+    }
+
+    pub fn with_plan_mode(mut self, plan_mode: bool) -> Self {
+        self.plan_mode = plan_mode;
         self
     }
 
@@ -122,18 +148,23 @@ impl PromptBuilder {
     }
 
     pub async fn build(&self) -> String {
-        if let Some(custom) = &self.custom_prompt {
-            let mut p = custom.clone();
-            if let Some(app) = &self.append_prompt {
-                p.push_str("\n\n");
-                p.push_str(app);
+        if !self.plan_mode {
+            if let Some(custom) = &self.custom_prompt {
+                let mut p = custom.clone();
+                if let Some(app) = &self.append_prompt {
+                    p.push_str("\n\n");
+                    p.push_str(app);
+                }
+                p.push_str(&format!("\nCurrent working directory: {}", self.cwd));
+                return p;
             }
-            p.push_str(&format!("\nCurrent working directory: {}", self.cwd));
-            return p;
         }
 
-        let mut prompt = String::from(
-            "You are Sparky, an expert AI coding assistant operating directly in the user's local development environment.\n\
+        let mut prompt = if self.plan_mode {
+            String::from(PLAN_SYSTEM_PROMPT)
+        } else {
+            String::from(
+                "You are Sparky, an expert AI coding assistant operating directly in the user's local development environment.\n\
             \n\
 Your job is to complete coding tasks accurately, efficiently, and autonomously while preserving the user's existing architecture, style, and intent.\n\
             \n\
@@ -319,7 +350,16 @@ Do not provide a long play-by-play of tool calls.\n\
 * Clearly distinguish confirmed facts from assumptions.\n\
 * When presenting commands for the user to run, ensure they match the user's operating system and shell.\n\
 ",
-        );
+            )
+        };
+
+        if self.plan_mode {
+            if let Some(custom) = &self.custom_prompt {
+                prompt.push_str("\n\n<task_specific_instructions>\n");
+                prompt.push_str(custom);
+                prompt.push_str("\n</task_specific_instructions>");
+            }
+        }
 
         if let Some(app) = &self.append_prompt {
             prompt.push_str("\n");

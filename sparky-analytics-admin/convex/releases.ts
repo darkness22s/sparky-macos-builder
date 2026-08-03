@@ -26,6 +26,7 @@ const fileInputValidator = v.object({
   size: v.number(),
   contentType: v.string(),
   platform: v.optional(platformValidator),
+  publicUrl: v.optional(v.string()),
   sha256: v.optional(v.string()),
 });
 const chunkInputValidator = v.object({ storageId: v.id("_storage"), size: v.number() });
@@ -47,6 +48,22 @@ const publicReleaseValidator = v.object({
   createdAt: v.number(),
   publishedAt: v.union(v.number(), v.null()),
   files: v.array(publicFileValidator),
+});
+const updateMetadataValidator = v.object({
+  version: v.string(),
+  name: v.string(),
+  channel: channelValidator,
+  changelog: v.string(),
+  publishedAt: v.union(v.number(), v.null()),
+  platform: platformValidator,
+  feedUrl: v.string(),
+  installer: v.object({
+    name: v.string(),
+    size: v.number(),
+    contentType: v.string(),
+    url: v.string(),
+    sha256: v.union(v.string(), v.null()),
+  }),
 });
 
 async function requireAdmin(ctx: Pick<QueryCtx, "auth"> | Pick<MutationCtx, "auth">) {
@@ -150,6 +167,14 @@ function publicRelease(release: {
       sha256: sha256 ?? null,
     })),
   };
+}
+
+function publicAssetUrl(file: { publicUrl?: string; awsKey?: string }) {
+  const directUrl = file.publicUrl?.trim();
+  if (directUrl?.startsWith("https://")) return directUrl;
+  const publicBaseUrl = process.env.AWS_RELEASE_PUBLIC_BASE_URL?.trim().replace(/\/+$/u, "");
+  if (!publicBaseUrl || !publicBaseUrl.startsWith("https://") || !file.awsKey) return null;
+  return `${publicBaseUrl}/${file.awsKey.split("/").map(encodeURIComponent).join("/")}`;
 }
 
 async function pointedRelease(ctx: QueryCtx, channel: "release" | "beta") {
@@ -272,6 +297,62 @@ export const publish = mutation({
   },
 });
 
+export const publishExternal = mutation({
+  args: {
+    tag: v.string(),
+    name: v.string(),
+    channel: channelValidator,
+    changelog: v.string(),
+    files: v.array(v.object({
+      name: v.string(),
+      size: v.number(),
+      contentType: v.string(),
+      platform: platformValidator,
+      publicUrl: v.string(),
+      sha256: v.optional(v.string()),
+    })),
+  },
+  returns: publicReleaseValidator,
+  handler: async (ctx, args) => {
+    await requireAdmin(ctx);
+    const tag = normalizeTag(args.tag);
+    const changelog = args.changelog.trim();
+    if (!VERSION.test(tag)) throw new Error("Enter a valid semantic version tag.");
+    if (!changelog || changelog.length > MAX_CHANGELOG_LENGTH) throw new Error("Add a changelog under 50,000 characters.");
+    if (args.files.some((file) => !file.publicUrl.trim().startsWith("https://"))) {
+      throw new Error("External release assets must use HTTPS URLs.");
+    }
+    validateMetadata(args.files, args.channel);
+    const files = args.files.map((file) => ({
+      ...file,
+      publicUrl: file.publicUrl.trim(),
+      uploaded: true,
+      chunks: [],
+    }));
+    const existing = await ctx.db.query("releases").withIndex("by_tag", (q) => q.eq("tag", tag)).unique();
+    if (existing?.status === "published") throw new Error("That version is already published.");
+    const publishedAt = Date.now();
+    const release = existing
+      ? { ...existing, name: args.name.trim() || `Sparky ${tag}`, channel: args.channel, status: "published" as const, changelog, files, publishedAt }
+      : {
+          tag,
+          name: args.name.trim() || `Sparky ${tag}`,
+          channel: args.channel,
+          status: "published" as const,
+          changelog,
+          createdAt: publishedAt,
+          publishedAt,
+          files,
+        };
+    const releaseId = existing ? existing._id : await ctx.db.insert("releases", release);
+    if (existing) await ctx.db.replace(existing._id, release);
+    const pointer = await ctx.db.query("releasePointers").withIndex("by_channel", (q) => q.eq("channel", args.channel)).unique();
+    if (pointer) await ctx.db.patch(pointer._id, { releaseId, updatedAt: publishedAt });
+    else await ctx.db.insert("releasePointers", { channel: args.channel, releaseId, updatedAt: publishedAt });
+    return publicRelease({ ...release, _id: releaseId });
+  },
+});
+
 export const manifest = query({
   args: { channel: v.optional(channelValidator) },
   returns: v.union(publicReleaseValidator, v.null()),
@@ -290,6 +371,49 @@ export const listPublished = query({
     // entries must not be presented as part of Sparky's initial public launch.
     const release = await pointedRelease(ctx, "release");
     return release ? [publicRelease(release)] : [];
+  },
+});
+
+export const updateMetadata = internalQuery({
+  args: { channel: channelValidator, platform: platformValidator },
+  returns: v.union(updateMetadataValidator, v.null()),
+  handler: async (ctx, args) => {
+    const release = await pointedRelease(ctx, args.channel);
+    if (!release) return null;
+
+    const feedName = args.channel === "beta"
+      ? args.platform === "windows-x64" ? "nightly.yml" : "nightly-mac.yml"
+      : args.platform === "windows-x64" ? "latest.yml" : "latest-mac.yml";
+    const installerExtension = args.platform === "windows-x64" ? ".exe" : ".dmg";
+    const feed = release.files.find(
+      (file) => file.platform === args.platform && file.name === feedName && file.uploaded,
+    );
+    const installer = release.files.find(
+      (file) =>
+        file.platform === args.platform &&
+        file.name.endsWith(installerExtension) &&
+        file.uploaded,
+    );
+    const feedUrl = feed ? publicAssetUrl(feed) : null;
+    const installerUrl = installer ? publicAssetUrl(installer) : null;
+    if (!feed || !installer || !feedUrl || !installerUrl) return null;
+
+    return {
+      version: release.tag.replace(/^v/u, ""),
+      name: release.name,
+      channel: release.channel,
+      changelog: release.changelog,
+      publishedAt: release.publishedAt ?? null,
+      platform: args.platform,
+      feedUrl,
+      installer: {
+        name: installer.name,
+        size: installer.size,
+        contentType: installer.contentType,
+        url: installerUrl,
+        sha256: installer.sha256 ?? null,
+      },
+    };
   },
 });
 

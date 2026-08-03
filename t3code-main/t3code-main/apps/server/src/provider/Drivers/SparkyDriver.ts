@@ -62,7 +62,7 @@ function makeSnapshot(input: {
     displayName: input.displayName,
     ...(input.accentColor ? { accentColor: input.accentColor } : {}),
     continuation: { groupKey: input.continuationKey },
-    showInteractionModeToggle: false,
+    showInteractionModeToggle: true,
     requiresNewThreadForModelChange: false,
     enabled: input.enabled,
     installed: input.binaryInstalled,

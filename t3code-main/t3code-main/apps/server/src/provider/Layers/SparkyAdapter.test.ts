@@ -9,6 +9,7 @@ import {
   makeSparkyAssistantSegmenter,
   makeSparkyProcessArgs,
   makeSparkyStreamDecoder,
+  parseSparkyContextWindowTokens,
   readSparkySessionBinding,
   writeSparkySessionBinding,
 } from "./SparkyAdapter.ts";
@@ -206,6 +207,21 @@ describe("Sparky session continuity", () => {
     expect(args).toContain("--prompt-stdin");
     expect(args).not.toContain(prompt);
     expect(args.at(args.indexOf("--effort") + 1)).toBe("xhigh");
+  });
+
+  it("forwards provider-selected context windows and Plan mode", () => {
+    const args = makeSparkyProcessArgs({
+      cwd: "C:\\workspace",
+      prompt: "Plan the migration",
+      model: "opencode/zen-test",
+      contextWindow: "200k",
+      interactionMode: "plan",
+    });
+
+    expect(args.at(args.indexOf("--context-window") + 1)).toBe("200k");
+    expect(args.at(args.indexOf("--interaction-mode") + 1)).toBe("plan");
+    expect(parseSparkyContextWindowTokens("200k")).toBe(200_000);
+    expect(parseSparkyContextWindowTokens("unsupported")).toBeUndefined();
   });
 
   it("persists separate thread bindings and restores them after adapter restart", () => {

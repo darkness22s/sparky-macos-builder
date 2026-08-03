@@ -194,7 +194,7 @@ function AboutVersionSection() {
             stackedThreadToast({
               type: "error",
               title: "Could not change update track",
-              description: error instanceof Error ? error.message : "Update track change failed.",
+              description: "Sparky couldn't change the update track. Try again later.",
             }),
           );
         })
@@ -217,7 +217,7 @@ function AboutVersionSection() {
           stackedThreadToast({
             type: "error",
             title: "Could not download update",
-            description: error instanceof Error ? error.message : "Download failed.",
+            description: "Sparky couldn't download this update. Try again in a moment.",
           }),
         );
       });
@@ -236,7 +236,7 @@ function AboutVersionSection() {
           stackedThreadToast({
             type: "error",
             title: "Could not install update",
-            description: error instanceof Error ? error.message : "Install failed.",
+            description: "Sparky couldn't install this update. Try again later.",
           }),
         );
       });
@@ -252,8 +252,7 @@ function AboutVersionSection() {
             stackedThreadToast({
               type: "error",
               title: "Could not check for updates",
-              description:
-                result.state.message ?? "Automatic updates are not available in this build.",
+              description: "Sparky couldn't check for an update right now. Try again later.",
             }),
           );
         }
@@ -263,7 +262,7 @@ function AboutVersionSection() {
           stackedThreadToast({
             type: "error",
             title: "Could not check for updates",
-            description: error instanceof Error ? error.message : "Update check failed.",
+            description: "Sparky couldn't check for an update right now. Try again later.",
           }),
         );
       });

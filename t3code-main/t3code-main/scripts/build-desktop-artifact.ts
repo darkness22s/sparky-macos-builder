@@ -1314,44 +1314,17 @@ export function resolveDesktopRuntimeDependencies(
   return resolveCatalogDependencies(runtimeDependencies, catalog, "apps/desktop");
 }
 
-export const resolveGitHubPublishConfig = Effect.fn("resolveGitHubPublishConfig")(function* (
+export const resolveDesktopPublishConfig = Effect.fn("resolveDesktopPublishConfig")(function* (
   updateChannel: "latest" | "nightly",
 ) {
   const env = yield* Config.all({
     sparkyUpdateUrl: Config.string("SPARKY_UPDATE_URL").pipe(Config.option),
-    updateRepository: Config.string("T3CODE_DESKTOP_UPDATE_REPOSITORY").pipe(Config.option),
-    githubRepository: Config.string("GITHUB_REPOSITORY").pipe(Config.option),
   });
   const sparkyUpdateUrl = Option.getOrUndefined(env.sparkyUpdateUrl)?.trim();
-  if (sparkyUpdateUrl) {
-    return {
-      provider: "generic",
-      url: sparkyUpdateUrl.replace(/\/+$/u, ""),
-      ...(updateChannel === "nightly" ? { channel: "nightly" as const } : {}),
-    };
-  }
-  const rawRepo = (
-    Option.getOrUndefined(env.updateRepository)?.trim() ||
-    Option.getOrUndefined(env.githubRepository)?.trim() ||
-    ""
-  ).trim();
-  if (!rawRepo) {
-    return updateChannel === "latest"
-      ? {
-          provider: "generic" as const,
-          url: "https://sparky.llc/get/updates",
-        }
-      : undefined;
-  }
-
-  const [owner, repo, ...rest] = rawRepo.split("/");
-  if (!owner || !repo || rest.length > 0) return undefined;
-
+  if (!sparkyUpdateUrl || !/^https:\/\//u.test(sparkyUpdateUrl)) return undefined;
   return {
-    provider: "github",
-    owner,
-    repo,
-    releaseType: updateChannel === "nightly" ? "prerelease" : "release",
+    provider: "generic" as const,
+    url: sparkyUpdateUrl.replace(/\/+$/u, ""),
     ...(updateChannel === "nightly" ? { channel: "nightly" as const } : {}),
   };
 });
@@ -1441,7 +1414,7 @@ export const createBuildConfig = Effect.fn("createBuildConfig")(function* (
     extraResources: [{ from: "apps/desktop/resources/sparky", to: "sparky" }],
   };
   const updateChannel = resolveDesktopUpdateChannel(version);
-  const publishConfig = yield* resolveGitHubPublishConfig(updateChannel);
+  const publishConfig = yield* resolveDesktopPublishConfig(updateChannel);
   if (publishConfig) {
     buildConfig.publish = [publishConfig];
   } else if (mockUpdates) {

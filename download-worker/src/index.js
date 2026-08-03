@@ -1,4 +1,5 @@
-// Sparky's public download and desktop-update router. Artifacts live on AWS.
+// Sparky's public download and desktop-update router. Release assets are public
+// immutable files; Convex remains the app's update metadata source.
 
 const PUBLIC_CACHE_CONTROL = "no-store, max-age=0";
 const PLATFORM_ALIASES = new Map([
@@ -37,6 +38,8 @@ function requiredHttpsUrl(value, label) {
 }
 
 function releaseConfig(env) {
+  const publicBaseUrl = env.RELEASE_PUBLIC_BASE_URL?.trim();
+  if (publicBaseUrl) return githubReleaseConfig(env, requiredHttpsUrl(publicBaseUrl, "RELEASE_PUBLIC_BASE_URL"));
   const baseUrl = requiredHttpsUrl(env.AWS_RELEASE_BASE_URL, "AWS_RELEASE_BASE_URL");
   const version = env.RELEASE_VERSION?.trim();
   if (!version) throw new Error("RELEASE_VERSION is not configured.");
@@ -55,13 +58,39 @@ function releaseConfig(env) {
   return { schemaVersion: 0, id: version, version, name: `Sparky ${version}`, channel: "release", changelog: env.RELEASE_CHANGELOG?.trim() || "", publishedAt: env.RELEASE_PUBLISHED_AT?.trim() || null, files };
 }
 
+function githubReleaseConfig(env, baseUrl) {
+  const version = env.RELEASE_VERSION?.trim();
+  if (!version) throw new Error("RELEASE_VERSION is not configured.");
+  const asset = (name) => `${baseUrl}/${encodeURIComponent(name)}`;
+  const file = (name, platform, size, contentType, sha256) => ({
+    name,
+    platform,
+    size: Number.isSafeInteger(size) && size > 0 ? size : null,
+    contentType,
+    sha256: sha256?.trim() || null,
+    url: asset(name),
+  });
+  const files = [
+    file("Sparky-x64.exe", "windows-x64", Number(env.RELEASE_WINDOWS_SIZE), "application/x-msdownload", env.RELEASE_WINDOWS_SHA256),
+    file("Sparky-x64.exe.blockmap", "windows-x64", Number(env.RELEASE_WINDOWS_BLOCKMAP_SIZE), "application/octet-stream", env.RELEASE_WINDOWS_BLOCKMAP_SHA256),
+    file("latest.yml", "windows-x64", Number(env.RELEASE_WINDOWS_YML_SIZE), "text/yaml", env.RELEASE_WINDOWS_YML_SHA256),
+    file("Sparky-arm64.dmg", "macos-arm64", Number(env.RELEASE_MAC_ARM64_SIZE), "application/x-apple-diskimage", env.RELEASE_MAC_ARM64_SHA256),
+    file("Sparky-arm64.dmg.blockmap", "macos-arm64", Number(env.RELEASE_MAC_ARM64_BLOCKMAP_SIZE), "application/octet-stream", env.RELEASE_MAC_ARM64_BLOCKMAP_SHA256),
+    file("latest-mac.yml", "macos-arm64", Number(env.RELEASE_MAC_ARM64_YML_SIZE), "text/yaml", env.RELEASE_MAC_ARM64_YML_SHA256),
+    file("Sparky-x64.dmg", "macos-x64", Number(env.RELEASE_MAC_X64_SIZE), "application/x-apple-diskimage", env.RELEASE_MAC_X64_SHA256),
+    file("Sparky-x64.dmg.blockmap", "macos-x64", Number(env.RELEASE_MAC_X64_BLOCKMAP_SIZE), "application/octet-stream", env.RELEASE_MAC_X64_BLOCKMAP_SHA256),
+    file("latest-mac.yml", "macos-x64", Number(env.RELEASE_MAC_X64_YML_SIZE), "text/yaml", env.RELEASE_MAC_X64_YML_SHA256),
+  ];
+  return { schemaVersion: 0, id: version, version, name: `Sparky ${version}`, channel: "release", changelog: env.RELEASE_CHANGELOG?.trim() || "", publishedAt: env.RELEASE_PUBLISHED_AT?.trim() || null, files };
+}
+
 function validateManifest(raw) {
   if (!raw || typeof raw !== "object" || typeof raw.version !== "string" || !Array.isArray(raw.files)) {
-    throw new Error("AWS release manifest has an invalid shape.");
+    throw new Error("Release manifest has an invalid shape.");
   }
   const files = raw.files.map((file) => {
     if (!file || typeof file.name !== "string" || !PLATFORM_ALIASES.has(file.platform) || !Number.isSafeInteger(file.size) || file.size <= 0) {
-      throw new Error("AWS release manifest contains an invalid file.");
+      throw new Error("Release manifest contains an invalid file.");
     }
     return { ...file, platform: PLATFORM_ALIASES.get(file.platform), url: requiredHttpsUrl(file.url, `URL for ${file.name}`) };
   });
@@ -69,7 +98,7 @@ function validateManifest(raw) {
 }
 
 async function loadManifest(env) {
-  const manifestUrl = env.AWS_RELEASE_MANIFEST_URL?.trim();
+  const manifestUrl = (env.RELEASE_MANIFEST_URL || env.AWS_RELEASE_MANIFEST_URL)?.trim();
   if (!manifestUrl) return releaseConfig(env);
   try {
     const response = await fetch(requiredHttpsUrl(manifestUrl, "AWS_RELEASE_MANIFEST_URL"), {
@@ -126,7 +155,60 @@ function redirect(url) {
   return new Response(null, { status: 302, headers: { ...publicHeaders(), Location: url } });
 }
 
-async function handleRequest(request, env) {
+function classifyUserAgent(userAgent) {
+  const browser = /edg\//iu.test(userAgent) ? "Edge" : /firefox\//iu.test(userAgent) ? "Firefox" : /chrome\//iu.test(userAgent) ? "Chrome" : /safari\//iu.test(userAgent) ? "Safari" : "Other";
+  const os = /mac|darwin/iu.test(userAgent) ? "macOS" : /windows/iu.test(userAgent) ? "Windows" : /linux/iu.test(userAgent) ? "Linux" : "Other";
+  const device = /tablet|ipad/iu.test(userAgent) ? "Tablet" : /mobile|iphone|android/iu.test(userAgent) ? "Mobile" : "Desktop";
+  return { browser, os, device };
+}
+
+function referrerOrigin(value) {
+  if (!value) return "direct";
+  try {
+    return new URL(value).origin;
+  } catch {
+    return "unknown";
+  }
+}
+
+function trackDownloadRequest(env, request, executionContext, release, details) {
+  const endpoint = env.ANALYTICS_ENDPOINT?.trim();
+  if (!endpoint) return;
+  const url = new URL(request.url);
+  const requestId = crypto.randomUUID();
+  const downloadId = url.searchParams.get("downloadId") || undefined;
+  const visitorId = url.searchParams.get("visitor") || `edge:${requestId}`;
+  const sessionId = url.searchParams.get("session") || `edge:${requestId}`;
+  const environment = classifyUserAgent(request.headers.get("User-Agent") || "");
+  const payload = {
+    visitorId,
+    sessionId,
+    source: "edge",
+    kind: details.outcome === "redirect" ? "download_request" : "download_error",
+    path: (url.searchParams.get("from") || url.pathname).slice(0, 300),
+    label: details.file || "Installer request",
+    at: Date.now(),
+    downloadId,
+    requestId,
+    platform: details.platform,
+    release: release?.version,
+    file: details.file,
+    outcome: details.outcome,
+    referrer: referrerOrigin(request.headers.get("Referer")),
+    ...environment,
+    country: request.cf?.country || undefined,
+    colo: request.cf?.colo || undefined,
+    status: details.status,
+  };
+  const promise = fetch(endpoint, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify(payload),
+  }).catch(() => {});
+  if (executionContext?.waitUntil) executionContext.waitUntil(promise);
+}
+
+async function handleRequest(request, env, executionContext) {
   const url = new URL(request.url);
   const path = url.pathname.replace(/\/+$/u, "") || "/";
   if (request.method === "OPTIONS") return new Response(null, { status: 204, headers: publicHeaders() });
@@ -138,22 +220,35 @@ async function handleRequest(request, env) {
   if (path === "/get/releases") return json([publicManifest(release)]);
   if (path.startsWith("/get/updates/")) {
     const requested = updateRequest(path);
-    if (!requested) return errorResponse("Update asset not found.", 404);
+    if (!requested) {
+      trackDownloadRequest(env, request, executionContext, release, { platform: "unknown", file: "unknown", outcome: "invalid-update-path", status: 404 });
+      return errorResponse("Update asset not found.", 404);
+    }
     const file = release.files.find((candidate) => candidate.platform === requested.platform && candidate.name === requested.name);
-    return file ? redirect(file.url) : errorResponse("Update asset not found.", 404);
+    if (!file) {
+      trackDownloadRequest(env, request, executionContext, release, { platform: requested.platform, file: requested.name, outcome: "missing-update-asset", status: 404 });
+      return errorResponse("Update asset not found.", 404);
+    }
+    trackDownloadRequest(env, request, executionContext, release, { platform: file.platform, file: file.name, outcome: "redirect", status: 302 });
+    return redirect(file.url);
   }
   if (path !== "/get" && path !== "/") return errorResponse("Not found.", 404);
   const platform = requestedPlatform(request, url);
   const installer = findInstaller(release, platform);
-  return installer ? redirect(installer.url) : errorResponse(`The published release does not contain a ${platform} installer.`, 404);
+  if (!installer) {
+    trackDownloadRequest(env, request, executionContext, release, { platform, file: "unknown", outcome: "missing-installer", status: 404 });
+    return errorResponse(`The published release does not contain a ${platform} installer.`, 404);
+  }
+  trackDownloadRequest(env, request, executionContext, release, { platform: installer.platform, file: installer.name, outcome: "redirect", status: 302 });
+  return redirect(installer.url);
 }
 
 export { handleRequest, loadManifest, publicManifest, releaseConfig, requestedPlatform, updateRequest, validateManifest };
 
 export default {
-  async fetch(request, env) {
+  async fetch(request, env, executionContext) {
     try {
-      return await handleRequest(request, env);
+      return await handleRequest(request, env, executionContext);
     } catch (error) {
       console.error(JSON.stringify({ event: "release_request_failed", message: error instanceof Error ? error.message : String(error) }));
       return errorResponse(error instanceof Error ? error.message : "Release request failed.", 502);

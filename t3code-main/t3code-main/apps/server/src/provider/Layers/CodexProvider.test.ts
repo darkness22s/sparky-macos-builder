@@ -46,7 +46,6 @@ it("maps current Codex model capability fields", () => {
       label: "Service Tier",
       type: "select",
       options: [
-        { id: "default", label: "Standard" },
         {
           id: "priority",
           label: "Fast",
@@ -64,7 +63,7 @@ it("maps current Codex model capability fields", () => {
   ]);
 });
 
-it("uses standard routing when the catalog has no default service tier", () => {
+it("does not invent a service tier when the catalog has no default", () => {
   const capabilities = mapCodexModelCapabilities({
     additionalSpeedTiers: ["fast"],
     defaultReasoningEffort: "medium",
@@ -91,14 +90,12 @@ it("uses standard routing when the catalog has no default service tier", () => {
       label: "Service Tier",
       type: "select",
       options: [
-        { id: "default", label: "Standard", isDefault: true },
         {
           id: "priority",
           label: "Fast",
           description: "1.5x speed, increased usage",
         },
       ],
-      currentValue: "default",
     },
   ]);
 });

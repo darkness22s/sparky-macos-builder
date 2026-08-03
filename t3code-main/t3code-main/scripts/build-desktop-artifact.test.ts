@@ -31,7 +31,7 @@ import {
   resolveDesktopProductName,
   resolveDesktopUpdateChannel,
   resolveDesktopWebAssetBrand,
-  resolveGitHubPublishConfig,
+  resolveDesktopPublishConfig,
   resolveMockUpdateServerPort,
   resolveMockUpdateServerUrl,
   resolvePackageManagerUserAgent,
@@ -108,25 +108,25 @@ it.layer(NodeServices.layer)("build-desktop-artifact", (it) => {
     assert.equal(resolveDesktopWebAssetBrand("0.0.17-nightly.20260413.42"), "nightly");
   });
 
-  it.effect("resolves GitHub desktop publish config from Effect config", () =>
+  it.effect("resolves the Convex-backed desktop publish config from Effect config", () =>
     Effect.gen(function* () {
-      const latestConfig = yield* resolveGitHubPublishConfig("latest").pipe(
+      const latestConfig = yield* resolveDesktopPublishConfig("latest").pipe(
         Effect.provide(
           ConfigProvider.layer(
             ConfigProvider.fromEnv({
               env: {
-                T3CODE_DESKTOP_UPDATE_REPOSITORY: "pingdotgg/t3code",
+                SPARKY_UPDATE_URL: "https://updates.example.test/updates/windows",
               },
             }),
           ),
         ),
       );
-      const nightlyConfig = yield* resolveGitHubPublishConfig("nightly").pipe(
+      const nightlyConfig = yield* resolveDesktopPublishConfig("nightly").pipe(
         Effect.provide(
           ConfigProvider.layer(
             ConfigProvider.fromEnv({
               env: {
-                GITHUB_REPOSITORY: "pingdotgg/t3code",
+                SPARKY_UPDATE_URL: "https://updates.example.test/updates/macos/arm64",
               },
             }),
           ),
@@ -134,31 +134,24 @@ it.layer(NodeServices.layer)("build-desktop-artifact", (it) => {
       );
 
       assert.deepStrictEqual(latestConfig, {
-        provider: "github",
-        owner: "pingdotgg",
-        repo: "t3code",
-        releaseType: "release",
+        provider: "generic",
+        url: "https://updates.example.test/updates/windows",
       });
       assert.deepStrictEqual(nightlyConfig, {
-        provider: "github",
-        owner: "pingdotgg",
-        repo: "t3code",
-        releaseType: "prerelease",
+        provider: "generic",
+        url: "https://updates.example.test/updates/macos/arm64",
         channel: "nightly",
       });
     }),
   );
 
-  it.effect("uses the manually published Sparky feed for stable desktop builds", () =>
+  it.effect("fails closed when the Convex update feed is not configured", () =>
     Effect.gen(function* () {
-      const config = yield* resolveGitHubPublishConfig("latest").pipe(
+      const config = yield* resolveDesktopPublishConfig("latest").pipe(
         Effect.provide(ConfigProvider.layer(ConfigProvider.fromEnv({ env: {} }))),
       );
 
-      assert.deepStrictEqual(config, {
-        provider: "generic",
-        url: "https://sparky.llc/get/updates",
-      });
+      assert.isUndefined(config);
     }),
   );
 

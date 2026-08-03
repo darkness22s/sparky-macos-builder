@@ -167,8 +167,9 @@ it.layer(testLayer)("checkOpenCodeProviderStatus", (it) => {
                     low: {},
                     medium: {},
                     high: {},
-                    xhigh: {},
+                    xhigh: { disabled: true },
                   },
+                  limit: { context: 200_000, output: 16_000 },
                 },
               },
             },
@@ -193,6 +194,7 @@ it.layer(testLayer)("checkOpenCodeProviderStatus", (it) => {
         variantDescriptor.options.find((option) => option.isDefault === true)?.id,
         "medium",
       );
+      NodeAssert.equal(variantDescriptor.options.some((option) => option.id === "xhigh"), false);
       const agentDescriptor = model.capabilities?.optionDescriptors?.find(
         (descriptor) => descriptor.id === "agent" && descriptor.type === "select",
       );
@@ -201,6 +203,11 @@ it.layer(testLayer)("checkOpenCodeProviderStatus", (it) => {
         agentDescriptor.options.find((option) => option.isDefault === true)?.id,
         "build",
       );
+      const contextDescriptor = model.capabilities?.optionDescriptors?.find(
+        (descriptor) => descriptor.id === "contextWindow" && descriptor.type === "select",
+      );
+      NodeAssert.ok(contextDescriptor && contextDescriptor.type === "select");
+      NodeAssert.equal(contextDescriptor.currentValue, "200k");
     }),
   );
 

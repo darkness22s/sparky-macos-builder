@@ -61,10 +61,75 @@ const REASONING_EFFORT_LABELS: Readonly<Record<string, string>> = {
   ultra: "Ultra",
 };
 
-const DEFAULT_SERVICE_TIER_ID = "default";
-
 function reasoningEffortLabel(reasoningEffort: string): string {
   return REASONING_EFFORT_LABELS[reasoningEffort] ?? reasoningEffort;
+}
+
+function positiveContextWindow(value: unknown): number | undefined {
+  if (typeof value === "number") {
+    return Number.isSafeInteger(value) && value > 0 ? value : undefined;
+  }
+  if (typeof value !== "string") return undefined;
+
+  const normalized = value.trim().toLowerCase().replaceAll(",", "");
+  const match = normalized.match(/^(\d+(?:\.\d+)?)(?:\s*(tokens?|k|m))?$/u);
+  if (!match) return undefined;
+  const amount = Number(match[1]);
+  if (!Number.isFinite(amount) || amount <= 0) return undefined;
+  const unit = match[2] ?? "";
+  const multiplier = unit === "m" ? 1_000_000 : unit === "k" ? 1_000 : 1;
+  const tokens = amount * multiplier;
+  return Number.isSafeInteger(tokens) && tokens > 0 ? tokens : undefined;
+}
+
+function contextWindowOption(
+  model: CodexSchema.V2ModelListResponse__Model,
+): ProviderOptionDescriptor | undefined {
+  const raw = model as unknown as Record<string, unknown>;
+  const candidates = [
+    "contextWindow",
+    "context_window",
+    "modelContextWindow",
+    "model_context_window",
+    "contextLength",
+    "context_length",
+    "contextLengthTokens",
+    "context_length_tokens",
+    "maxInputTokens",
+    "max_input_tokens",
+    "inputTokenLimit",
+    "input_token_limit",
+  ];
+  let tokens: number | undefined;
+  for (const key of candidates) {
+    tokens = positiveContextWindow(raw[key]);
+    if (tokens !== undefined) break;
+  }
+  if (tokens === undefined) {
+    for (const key of ["limit", "limits"]) {
+      const limits = raw[key];
+      if (limits && typeof limits === "object" && !Array.isArray(limits)) {
+        tokens = positiveContextWindow((limits as Record<string, unknown>).context);
+        if (tokens !== undefined) break;
+      }
+    }
+  }
+  if (tokens === undefined) return undefined;
+
+  const id =
+    tokens % 1_000_000 === 0
+      ? `${tokens / 1_000_000}m`
+      : tokens % 1_000 === 0
+        ? `${tokens / 1_000}k`
+        : String(tokens);
+  const label = id.endsWith("m") ? id.replace(/m$/u, "M") : id;
+  return {
+    id: "contextWindow",
+    label: "Context Window",
+    type: "select",
+    options: [{ id, label, isDefault: true }],
+    currentValue: id,
+  };
 }
 
 function codexAccountAuthLabel(account: CodexSchema.V2GetAccountResponse["account"]) {
@@ -110,33 +175,45 @@ function codexAccountEmail(account: CodexSchema.V2GetAccountResponse["account"])
 export function mapCodexModelCapabilities(
   model: CodexSchema.V2ModelListResponse__Model,
 ): ModelCapabilities {
-  const reasoningOptions = model.supportedReasoningEfforts.map(({ reasoningEffort }) =>
-    reasoningEffort === model.defaultReasoningEffort
-      ? {
-          id: reasoningEffort,
-          label: reasoningEffortLabel(reasoningEffort),
-          isDefault: true,
-        }
-      : {
-          id: reasoningEffort,
-          label: reasoningEffortLabel(reasoningEffort),
-        },
-  );
-  const defaultReasoning = reasoningOptions.find((option) => option.isDefault)?.id;
+  const reasoningIds = new Set<string>();
+  const reasoningOptions = model.supportedReasoningEfforts.flatMap(({ reasoningEffort }) => {
+    if (!reasoningEffort || reasoningIds.has(reasoningEffort)) return [];
+    reasoningIds.add(reasoningEffort);
+    return [
+      {
+        id: reasoningEffort,
+        label: reasoningEffortLabel(reasoningEffort),
+        ...(reasoningEffort === model.defaultReasoningEffort ? { isDefault: true } : {}),
+      },
+    ];
+  });
+  const defaultReasoning = reasoningOptions.some(
+    (option) => option.id === model.defaultReasoningEffort,
+  )
+    ? model.defaultReasoningEffort
+    : undefined;
   const serviceTiers =
     model.serviceTiers && model.serviceTiers.length > 0
       ? model.serviceTiers
       : (model.additionalSpeedTiers ?? []).map((id) => ({
           id,
-          name: id === "fast" ? "Fast" : id,
+          name: id,
           description: "",
         }));
-  const catalogDefaultServiceTier = serviceTiers.some(
-    (tier) => tier.id === model.defaultServiceTier,
-  )
-    ? model.defaultServiceTier
-    : null;
-  const defaultServiceTier = catalogDefaultServiceTier ?? DEFAULT_SERVICE_TIER_ID;
+  const serviceTierIds = new Set<string>();
+  const defaultServiceTier = model.defaultServiceTier ?? undefined;
+  const serviceTierOptions = serviceTiers.flatMap((tier) => {
+    if (!tier.id || serviceTierIds.has(tier.id)) return [];
+    serviceTierIds.add(tier.id);
+    return [
+      {
+        id: tier.id,
+        label: tier.name,
+        ...(tier.description ? { description: tier.description } : {}),
+        ...(tier.id === defaultServiceTier ? { isDefault: true } : {}),
+      },
+    ];
+  });
   const optionDescriptors: ProviderOptionDescriptor[] = [];
 
   if (reasoningOptions.length > 0) {
@@ -148,27 +225,19 @@ export function mapCodexModelCapabilities(
       ...(defaultReasoning ? { currentValue: defaultReasoning } : {}),
     });
   }
-  if (serviceTiers.length > 0) {
+  if (serviceTierOptions.length > 0) {
     optionDescriptors.push({
       id: "serviceTier",
       label: "Service Tier",
       type: "select",
-      options: [
-        {
-          id: DEFAULT_SERVICE_TIER_ID,
-          label: "Standard",
-          ...(defaultServiceTier === DEFAULT_SERVICE_TIER_ID ? { isDefault: true } : {}),
-        },
-        ...serviceTiers.map((tier) => ({
-          id: tier.id,
-          label: tier.name,
-          ...(tier.description ? { description: tier.description } : {}),
-          ...(defaultServiceTier === tier.id ? { isDefault: true } : {}),
-        })),
-      ],
-      currentValue: defaultServiceTier,
+      options: serviceTierOptions,
+      ...(defaultServiceTier && serviceTierOptions.some((option) => option.id === defaultServiceTier)
+        ? { currentValue: defaultServiceTier }
+        : {}),
     });
   }
+  const contextWindow = contextWindowOption(model);
+  if (contextWindow) optionDescriptors.push(contextWindow);
 
   return createModelCapabilities({
     optionDescriptors,
@@ -228,7 +297,6 @@ function appendCustomCodexModels(
   }
 
   const seen = new Set(models.map((model) => model.slug));
-  const fallbackCapabilities = models.find((model) => model.capabilities)?.capabilities ?? null;
   const customEntries: ServerProviderModel[] = [];
   for (const rawModel of customModels) {
     const slug = rawModel.trim();
@@ -240,7 +308,7 @@ function appendCustomCodexModels(
       slug,
       name: slug,
       isCustom: true,
-      capabilities: fallbackCapabilities,
+      capabilities: null,
     });
   }
   return customEntries.length === 0 ? models : [...models, ...customEntries];

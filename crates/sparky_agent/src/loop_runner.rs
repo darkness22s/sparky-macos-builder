@@ -11,6 +11,12 @@ use sparky_tools::{ToolExecutionMode, ToolRegistry};
 use std::collections::HashMap;
 use std::sync::Arc;
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum InteractionMode {
+    Build,
+    Plan,
+}
+
 pub struct AgentLoopOptions {
     pub cwd: String,
     pub model_name: String,
@@ -18,6 +24,8 @@ pub struct AgentLoopOptions {
     pub temperature: Option<f32>,
     pub reasoning_effort: Option<String>,
     pub append_system_prompt: Option<String>,
+    pub context_window_tokens: Option<usize>,
+    pub interaction_mode: InteractionMode,
 }
 
 #[cfg(test)]
@@ -447,6 +455,8 @@ impl Default for AgentLoopOptions {
             temperature: Some(0.7),
             reasoning_effort: None,
             append_system_prompt: None,
+            context_window_tokens: None,
+            interaction_mode: InteractionMode::Build,
         }
     }
 }
@@ -492,10 +502,12 @@ impl AgentLoop {
     where
         F: FnMut(&AssistantMessageEvent),
     {
-        let tools_schemas = self.tool_registry.get_schemas();
+        let plan_mode = self.options.interaction_mode == InteractionMode::Plan;
+        let tools_schemas = self.tool_registry.get_schemas_for_mode(plan_mode);
 
         let prompt_builder = PromptBuilder::new(&self.options.cwd)
-            .with_append_prompt(self.options.append_system_prompt.clone());
+            .with_append_prompt(self.options.append_system_prompt.clone())
+            .with_plan_mode(plan_mode);
         let system_prompt = prompt_builder.build().await;
 
         self.event_bus.emit(&SparkyEvent::BeforeAgentStart {
@@ -685,17 +697,17 @@ impl AgentLoop {
             });
 
             // Check compaction
-            let context_window =
-                CompactionEngine::context_window_for_model(&self.options.model_name);
-            let _ = self
-                .compaction
-                .compact(
-                    session,
-                    self.provider.clone(),
-                    &self.options.model_name,
-                    context_window,
-                )
-                .await;
+            if let Some(context_window) = self.options.context_window_tokens {
+                let _ = self
+                    .compaction
+                    .compact(
+                        session,
+                        self.provider.clone(),
+                        &self.options.model_name,
+                        context_window,
+                    )
+                    .await;
+            }
         }
 
         if !completed_naturally {
@@ -781,7 +793,10 @@ impl AgentLoop {
 
     fn execution_mode(&self, tool_call: &ToolCall) -> ToolExecutionMode {
         self.tool_registry
-            .get(&tool_call.name)
+            .get_for_mode(
+                &tool_call.name,
+                self.options.interaction_mode == InteractionMode::Plan,
+            )
             .map(|tool| tool.execution_mode())
             .unwrap_or(ToolExecutionMode::Sequential)
     }
@@ -796,7 +811,10 @@ impl AgentLoop {
             arguments: tool_call.arguments.clone(),
         });
 
-        let result = if let Some(tool) = self.tool_registry.get(&tool_call.name) {
+        let result = if let Some(tool) = self.tool_registry.get_for_mode(
+            &tool_call.name,
+            self.options.interaction_mode == InteractionMode::Plan,
+        ) {
             match tool
                 .execute(tool_call.arguments.clone(), &self.options.cwd)
                 .await

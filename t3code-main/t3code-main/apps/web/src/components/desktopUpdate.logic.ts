@@ -71,7 +71,7 @@ export function getDesktopUpdateButtonTooltip(state: DesktopUpdateState): string
     if (state.errorContext === "install" && state.downloadedVersion) {
       return `Install failed for ${state.downloadedVersion}. Click to retry.`;
     }
-    return state.message ?? "Update failed";
+    return "Sparky couldn't check for an update right now.";
   }
   return "Up to date";
 }
@@ -85,9 +85,13 @@ export function getDesktopUpdateInstallConfirmationMessage(
 
 export function getDesktopUpdateActionError(result: DesktopUpdateActionResult): string | null {
   if (!result.accepted || result.completed) return null;
-  if (typeof result.state.message !== "string") return null;
-  const message = result.state.message.trim();
-  return message.length > 0 ? message : null;
+  if (result.state.errorContext === "download") {
+    return "Sparky couldn't download this update. Try again in a moment.";
+  }
+  if (result.state.errorContext === "install") {
+    return "Sparky couldn't install this update. Try again later.";
+  }
+  return "Sparky couldn't complete the update. Try again later.";
 }
 
 export function shouldToastDesktopUpdateActionResult(result: DesktopUpdateActionResult): boolean {

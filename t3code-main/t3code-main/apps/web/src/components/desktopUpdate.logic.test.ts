@@ -121,7 +121,9 @@ describe("getDesktopUpdateActionError", () => {
         canRetry: true,
       },
     };
-    expect(getDesktopUpdateActionError(result)).toBe("checksum mismatch");
+    expect(getDesktopUpdateActionError(result)).toBe(
+      "Sparky couldn't download this update. Try again in a moment.",
+    );
   });
 
   it("ignores messages for non-accepted attempts", () => {

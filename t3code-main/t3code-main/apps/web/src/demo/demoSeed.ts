@@ -145,7 +145,7 @@ const serverConfig: ServerConfig = {
     environmentId: DEMO_ENVIRONMENT_ID,
     label: "Sparky demo",
     platform: { os: "windows", arch: "x64" },
-    serverVersion: "0.0.28-demo",
+    serverVersion: "0.0.28",
     capabilities: { repositoryIdentity: true, connectionProbe: true },
   },
   auth: {

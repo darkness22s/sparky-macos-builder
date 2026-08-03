@@ -103,7 +103,7 @@ export function SidebarUpdatePill() {
             stackedThreadToast({
               type: "error",
               title: "Could not start update download",
-              description: error instanceof Error ? error.message : "An unexpected error occurred.",
+              description: "Sparky couldn't start the update download. Try again in a moment.",
             }),
           );
         });
@@ -132,7 +132,7 @@ export function SidebarUpdatePill() {
             stackedThreadToast({
               type: "error",
               title: "Could not install update",
-              description: error instanceof Error ? error.message : "An unexpected error occurred.",
+              description: "Sparky couldn't start the update install. Try again later.",
             }),
           );
         });

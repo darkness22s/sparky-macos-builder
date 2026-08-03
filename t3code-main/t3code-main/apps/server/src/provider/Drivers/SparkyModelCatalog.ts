@@ -42,11 +42,24 @@ function hasCodexAuthentication(environment: NodeJS.ProcessEnv): boolean {
   }
 }
 
-type RemoteModel = {
+type RemoteReasoningEffort = {
+  readonly id: string;
+  readonly label?: string;
+};
+
+type RemoteContextWindow = {
+  readonly id: string;
+  readonly tokens: number;
+  readonly label?: string;
+};
+
+export type RemoteModel = {
   readonly id: string;
   readonly name?: string | undefined;
-  readonly reasoningEfforts?: ReadonlyArray<{ readonly id: string; readonly label?: string }>;
+  readonly reasoningEfforts?: ReadonlyArray<RemoteReasoningEffort>;
   readonly defaultReasoningEffort?: string | undefined;
+  readonly contextWindows?: ReadonlyArray<RemoteContextWindow>;
+  readonly defaultContextWindowTokens?: number | undefined;
 };
 
 export type SparkyModelDiscovery = {
@@ -81,25 +94,156 @@ function humanizeModelId(modelId: string): string {
     .join(" ");
 }
 
-function parseReasoningEfforts(value: unknown): ReadonlyArray<{
-  readonly id: string;
-  readonly label?: string;
-}> {
-  if (!Array.isArray(value)) return [];
-  return value.flatMap((entry) => {
+function parseReasoningEfforts(value: unknown): ReadonlyArray<RemoteReasoningEffort> {
+  const entries = Array.isArray(value)
+    ? value
+    : isRecord(value)
+      ? (value.levels ?? value.options ?? value.values)
+      : undefined;
+  if (!Array.isArray(entries)) return [];
+  const seen = new Set<string>();
+  return entries.flatMap((entry) => {
     if (typeof entry === "string") {
       const id = nonEmptyString(entry);
-      return id ? [{ id }] : [];
+      if (!id || seen.has(id)) return [];
+      seen.add(id);
+      return [{ id }];
     }
     if (!isRecord(entry)) return [];
     const id =
       nonEmptyString(entry.reasoningEffort) ??
       nonEmptyString(entry.effort) ??
       nonEmptyString(entry.id);
-    if (!id) return [];
-    const label = nonEmptyString(entry.label);
+    if (!id || seen.has(id)) return [];
+    seen.add(id);
+    const label = nonEmptyString(entry.label) ?? nonEmptyString(entry.name);
     return [{ id, ...(label ? { label } : {}) }];
   });
+}
+
+function positiveInteger(value: unknown): number | undefined {
+  if (typeof value !== "number") return undefined;
+  return Number.isSafeInteger(value) && value > 0 ? value : undefined;
+}
+
+function contextWindowTokens(value: unknown): number | undefined {
+  const numeric = positiveInteger(value);
+  if (numeric) return numeric;
+  if (typeof value !== "string") return undefined;
+
+  const normalized = value.trim().toLowerCase().replaceAll(",", "");
+  const match = normalized.match(/^(\d+(?:\.\d+)?)(?:\s*(tokens?|k|m|b))?$/u);
+  if (!match) return undefined;
+  const amount = Number(match[1]);
+  if (!Number.isFinite(amount) || amount <= 0) return undefined;
+  const unit = match[2] ?? "";
+  const multiplier = unit.startsWith("b") ? 1_000_000_000 : unit === "m" ? 1_000_000 : unit === "k" ? 1_000 : 1;
+  const tokens = amount * multiplier;
+  return Number.isSafeInteger(tokens) && tokens > 0 ? tokens : undefined;
+}
+
+function canonicalContextWindowId(tokens: number): string {
+  if (tokens % 1_000_000 === 0) return `${tokens / 1_000_000}m`;
+  if (tokens % 1_000 === 0) return `${tokens / 1_000}k`;
+  return String(tokens);
+}
+
+function humanizeContextWindow(tokens: number): string {
+  return canonicalContextWindowId(tokens).replace(/m$/u, "M");
+}
+
+function parseContextWindowEntry(value: unknown): RemoteContextWindow | undefined {
+  if (isRecord(value)) {
+    const tokens =
+      contextWindowTokens(value.tokens) ??
+      contextWindowTokens(value.tokenLimit) ??
+      contextWindowTokens(value.contextWindow) ??
+      contextWindowTokens(value.context_window) ??
+      contextWindowTokens(value.contextLength) ??
+      contextWindowTokens(value.context_length) ??
+      contextWindowTokens(value.maxTokens) ??
+      contextWindowTokens(value.max_tokens) ??
+      contextWindowTokens(value.value) ??
+      contextWindowTokens(value.size);
+    if (!tokens) return undefined;
+    const label = nonEmptyString(value.label) ?? nonEmptyString(value.name);
+    return {
+      id: canonicalContextWindowId(tokens),
+      tokens,
+      ...(label ? { label } : {}),
+    };
+  }
+  const tokens = contextWindowTokens(value);
+  return tokens
+    ? { id: canonicalContextWindowId(tokens), tokens, label: humanizeContextWindow(tokens) }
+    : undefined;
+}
+
+function parseContextWindows(value: Record<string, unknown>): {
+  readonly contextWindows: ReadonlyArray<RemoteContextWindow>;
+  readonly defaultContextWindowTokens?: number;
+} {
+  const entries: unknown[] = [];
+  for (const key of [
+    "contextWindows",
+    "context_windows",
+    "supportedContextWindows",
+    "supported_context_windows",
+  ]) {
+    const candidate = value[key];
+    if (Array.isArray(candidate)) entries.push(...candidate);
+    else if (candidate !== undefined) entries.push(candidate);
+  }
+
+  for (const key of [
+    "contextWindow",
+    "context_window",
+    "contextLength",
+    "context_length",
+    "contextLengthTokens",
+    "context_length_tokens",
+    "contextWindowSize",
+    "context_window_size",
+    "maxInputTokens",
+    "max_input_tokens",
+    "maxContextTokens",
+    "max_context_tokens",
+    "maxContextLength",
+    "max_context_length",
+    "maxInputLength",
+    "max_input_length",
+    "inputTokenLimit",
+    "input_token_limit",
+  ]) {
+    if (value[key] !== undefined) entries.push(value[key]);
+  }
+
+  for (const key of ["limit", "limits"]) {
+    const limits = value[key];
+    if (isRecord(limits) && limits.context !== undefined) entries.push(limits.context);
+  }
+
+  const seen = new Set<number>();
+  const contextWindows = entries.flatMap((entry) => {
+    const parsed = parseContextWindowEntry(entry);
+    if (!parsed || seen.has(parsed.tokens)) return [];
+    seen.add(parsed.tokens);
+    return [parsed];
+  });
+
+  const defaultContextWindowTokens = [
+    "defaultContextWindow",
+    "default_context_window",
+    "defaultContextWindowTokens",
+    "default_context_window_tokens",
+  ]
+    .map((key) => contextWindowTokens(value[key]))
+    .find((candidate): candidate is number => candidate !== undefined);
+
+  return {
+    contextWindows,
+    ...(defaultContextWindowTokens ? { defaultContextWindowTokens } : {}),
+  };
 }
 
 function remoteModelFromRecord(value: Record<string, unknown>): RemoteModel | undefined {
@@ -109,15 +253,19 @@ function remoteModelFromRecord(value: Record<string, unknown>): RemoteModel | un
     value.supportedReasoningEfforts ??
       value.supported_reasoning_efforts ??
       value.reasoningEfforts ??
-      value.reasoning_efforts,
+      value.reasoning_efforts ??
+      (isRecord(value.reasoning) ? value.reasoning : undefined),
   );
   const defaultReasoningEffort =
     nonEmptyString(value.defaultReasoningEffort) ?? nonEmptyString(value.default_reasoning_effort);
+  const { contextWindows, defaultContextWindowTokens } = parseContextWindows(value);
   return {
     id,
     name: nonEmptyString(value.display_name) ?? nonEmptyString(value.displayName),
     ...(reasoningEfforts.length > 0 ? { reasoningEfforts } : {}),
     ...(defaultReasoningEffort ? { defaultReasoningEffort } : {}),
+    ...(contextWindows.length > 0 ? { contextWindows } : {}),
+    ...(defaultContextWindowTokens ? { defaultContextWindowTokens } : {}),
   };
 }
 
@@ -206,7 +354,7 @@ async function loadGoogleModels(
         if (!methods.includes("generateContent")) continue;
         const id = nonEmptyString(value.name)?.replace(/^models\//u, "");
         if (!id) continue;
-        models.push(remoteModelFromRecord(value) ?? { id });
+        models.push(remoteModelFromRecord({ ...value, id }) ?? { id });
       }
     }
     pageToken = nonEmptyString(payload.nextPageToken);
@@ -388,6 +536,56 @@ export async function discoverSparkyModels(
           if (!id || seen.has(id)) return [];
           seen.add(id);
           const name = remoteModel.name?.trim() || humanizeModelId(id);
+          const supportedReasoningEfforts = remoteModel.reasoningEfforts ?? [];
+          const defaultReasoningEffort = supportedReasoningEfforts.some(
+            (effort) => effort.id === remoteModel.defaultReasoningEffort,
+          )
+            ? remoteModel.defaultReasoningEffort
+            : undefined;
+          const contextWindows = remoteModel.contextWindows ?? [];
+          const defaultContextWindowTokens = contextWindows.some(
+            (contextWindow) => contextWindow.tokens === remoteModel.defaultContextWindowTokens,
+          )
+            ? remoteModel.defaultContextWindowTokens
+            : contextWindows.length === 1
+              ? contextWindows[0]?.tokens
+              : undefined;
+          const optionDescriptors = [
+            ...(supportedReasoningEfforts.length > 0
+              ? [
+                  {
+                    id: "reasoningEffort",
+                    label: "Reasoning",
+                    type: "select" as const,
+                    options: supportedReasoningEfforts.map((effort) => ({
+                      id: effort.id,
+                      label: effort.label || humanizeModelId(effort.id),
+                      ...(effort.id === defaultReasoningEffort ? { isDefault: true } : {}),
+                    })),
+                    ...(defaultReasoningEffort ? { currentValue: defaultReasoningEffort } : {}),
+                  },
+                ]
+              : []),
+            ...(contextWindows.length > 0
+              ? [
+                  {
+                    id: "contextWindow",
+                    label: "Context Window",
+                    type: "select" as const,
+                    options: contextWindows.map((contextWindow) => ({
+                      id: contextWindow.id,
+                      label: contextWindow.label || humanizeContextWindow(contextWindow.tokens),
+                      ...(contextWindow.tokens === defaultContextWindowTokens
+                        ? { isDefault: true }
+                        : {}),
+                    })),
+                    ...(defaultContextWindowTokens
+                      ? { currentValue: canonicalContextWindowId(defaultContextWindowTokens) }
+                      : {}),
+                  },
+                ]
+              : []),
+          ];
           return [
             {
               slug: `${provider.prefix}/${id}`,
@@ -396,26 +594,8 @@ export async function discoverSparkyModels(
               subProvider: provider.label,
               isCustom: false,
               capabilities:
-                remoteModel.reasoningEfforts && remoteModel.reasoningEfforts.length > 0
-                  ? createModelCapabilities({
-                      optionDescriptors: [
-                        {
-                          id: "reasoningEffort",
-                          label: "Reasoning",
-                          type: "select",
-                          options: remoteModel.reasoningEfforts.map((effort) => ({
-                            id: effort.id,
-                            label: effort.label || humanizeModelId(effort.id),
-                            ...(effort.id === remoteModel.defaultReasoningEffort
-                              ? { isDefault: true }
-                              : {}),
-                          })),
-                          ...(remoteModel.defaultReasoningEffort
-                            ? { currentValue: remoteModel.defaultReasoningEffort }
-                            : {}),
-                        },
-                      ],
-                    })
+                optionDescriptors.length > 0
+                  ? createModelCapabilities({ optionDescriptors })
                   : null,
             },
           ];

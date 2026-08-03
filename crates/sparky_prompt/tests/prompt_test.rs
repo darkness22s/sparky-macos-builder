@@ -39,3 +39,27 @@ async fn loads_supported_context_and_skips_gitignored_files() {
     assert_eq!(skills[0].name, "visible");
     assert_eq!(skills[0].content, "visible skill");
 }
+
+#[tokio::test]
+async fn plan_mode_uses_read_only_prompt_and_still_loads_context() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    std::fs::write(root.join("AGENTS.md"), "Prefer focused changes").unwrap();
+
+    let prompt = sparky_prompt::PromptBuilder::new(root.to_string_lossy())
+        .with_plan_mode(true)
+        .build()
+        .await;
+
+    assert!(prompt.contains("Plan mode"));
+    assert!(prompt.contains("Never call write, edit, bash"));
+    assert!(prompt.contains("<project_context>"));
+    assert!(prompt.contains("Prefer focused changes"));
+
+    let build_prompt = sparky_prompt::PromptBuilder::new(root.to_string_lossy())
+        .with_plan_mode(false)
+        .build()
+        .await;
+    assert!(build_prompt.contains("You are Sparky, an expert AI coding assistant"));
+    assert!(!build_prompt.contains("You are Sparky in Plan mode"));
+}

@@ -38,19 +38,6 @@ impl CompactionEngine {
         char_count / 4
     }
 
-    pub fn context_window_for_model(model_name: &str) -> usize {
-        let model_name = model_name.to_ascii_lowercase();
-        if model_name.contains("gemini-1.5-pro") {
-            1_048_576
-        } else if model_name.contains("claude-3-5-sonnet") {
-            200_000
-        } else if model_name.contains("gpt-4o") {
-            128_000
-        } else {
-            sparky_config::DEFAULT_CONTEXT_WINDOW_TOKENS
-        }
-    }
-
     pub fn calculate_usage(&self, messages: &[Message], max_context_window: usize) -> ContextUsage {
         let estimated = Self::estimate_tokens(messages);
         let pct = if max_context_window > 0 {
@@ -123,22 +110,10 @@ mod tests {
     use super::*;
 
     #[test]
-    fn resolves_known_model_context_windows_and_default() {
-        assert_eq!(
-            CompactionEngine::context_window_for_model("gpt-4o-2024-11-20"),
-            128_000
-        );
-        assert_eq!(
-            CompactionEngine::context_window_for_model("CLAUDE-3-5-SONNET-LATEST"),
-            200_000
-        );
-        assert_eq!(
-            CompactionEngine::context_window_for_model("gemini-1.5-pro"),
-            1_048_576
-        );
-        assert_eq!(
-            CompactionEngine::context_window_for_model("local-unknown-model"),
-            sparky_config::DEFAULT_CONTEXT_WINDOW_TOKENS
-        );
+    fn calculates_usage_from_the_explicit_provider_window() {
+        let engine = CompactionEngine::default();
+        let usage = engine.calculate_usage(&[Message::user("hello")], 1_000);
+        assert_eq!(usage.max_tokens, 1_000);
+        assert!(usage.estimated_tokens > 0);
     }
 }
