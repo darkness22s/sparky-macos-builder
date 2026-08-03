@@ -4,12 +4,15 @@ import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
 
 import { describe, expect, it } from "vite-plus/test";
+import { createModelCapabilities } from "@t3tools/shared/model";
 
 import {
+  extractSparkyProposedPlanMarkdown,
   makeSparkyAssistantSegmenter,
   makeSparkyProcessArgs,
   makeSparkyStreamDecoder,
   readSparkySessionBinding,
+  resolveSparkyModelOptionValue,
   writeSparkySessionBinding,
 } from "./SparkyAdapter.ts";
 
@@ -145,6 +148,40 @@ describe("makeSparkyAssistantSegmenter", () => {
       "delta:assistant-fallback:Fallback response",
       "complete:assistant-fallback:Fallback response",
     ]);
+  });
+});
+
+describe("Sparky Plan mode output", () => {
+  it("extracts only the tagged proposed plan and ignores surrounding narration", () => {
+    expect(
+      extractSparkyProposedPlanMarkdown(
+        "I inspected the workspace.\n<proposed_plan>\n## Plan\n\n- Read the config\n- Update the harness\n</proposed_plan>\nI am waiting.",
+      ),
+    ).toBe("## Plan\n\n- Read the config\n- Update the harness");
+    expect(extractSparkyProposedPlanMarkdown("No plan yet.")).toBeUndefined();
+  });
+});
+
+describe("Sparky model option validation", () => {
+  it("drops persisted values that are not in the refreshed model capability list", () => {
+    const capabilities = createModelCapabilities({
+      optionDescriptors: [
+        {
+          id: "reasoningEffort",
+          label: "Reasoning",
+          type: "select",
+          options: [
+            { id: "none", label: "None" },
+            { id: "max", label: "Max", isDefault: true },
+          ],
+          currentValue: "max",
+        },
+      ],
+    });
+
+    expect(resolveSparkyModelOptionValue(capabilities, "reasoningEffort", "ultra")).toBe("max");
+    expect(resolveSparkyModelOptionValue(capabilities, "reasoningEffort", "none")).toBe("none");
+    expect(resolveSparkyModelOptionValue(capabilities, "contextWindow", "128000")).toBeUndefined();
   });
 });
 

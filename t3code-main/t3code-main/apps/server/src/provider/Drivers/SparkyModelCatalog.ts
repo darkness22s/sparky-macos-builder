@@ -1,15 +1,21 @@
 // @effect-diagnostics nodeBuiltinImport:off globalTimers:off
 import type { ServerProviderModel } from "@t3tools/contracts";
-import { createModelCapabilities } from "@t3tools/shared/model";
+import {
+  createModelCapabilities,
+  normalizeReasoningEffortId,
+  reasoningEffortLabel,
+} from "@t3tools/shared/model";
 import * as NodeChildProcess from "node:child_process";
 import * as NodeFS from "node:fs";
 import * as NodePath from "node:path";
 
 type FetchImplementation = typeof globalThis.fetch;
 
+export type SparkyProviderPrefix = "openai-codex" | "openai" | "anthropic" | "google" | "opencode";
+
 type ProviderDefinition = {
   readonly env?: "OPENAI_API_KEY" | "ANTHROPIC_API_KEY" | "GEMINI_API_KEY" | "OPENCODE_API_KEY";
-  readonly prefix: "openai-codex" | "openai" | "anthropic" | "google" | "opencode";
+  readonly prefix: SparkyProviderPrefix;
   readonly label: "OpenAI Codex" | "OpenAI" | "Claude" | "Google" | "OpenCode Zen";
   readonly load: (
     apiKey: string,
@@ -42,71 +48,69 @@ function hasCodexAuthentication(environment: NodeJS.ProcessEnv): boolean {
   }
 }
 
-type RemoteModel = {
+export type SparkyRemoteModel = {
   readonly id: string;
   readonly name?: string | undefined;
   readonly reasoningEfforts?: ReadonlyArray<{ readonly id: string; readonly label?: string }>;
+  readonly reasoningSupported?: boolean | undefined;
   readonly defaultReasoningEffort?: string | undefined;
+  readonly contextWindowTokens?: number | undefined;
 };
-
-const DEFAULT_REASONING_EFFORTS: ReadonlyArray<{ readonly id: string; readonly label: string }> = [
-  { id: "none", label: "None" },
-  { id: "minimal", label: "Minimal" },
-  { id: "low", label: "Low" },
-  { id: "medium", label: "Medium" },
-  { id: "high", label: "High" },
-  { id: "xhigh", label: "Extra High" },
-  { id: "max", label: "Max" },
-  { id: "ultra", label: "Ultra" },
-];
-
-function contextWindowTokensForModel(model: string): number {
-  const normalized = model.toLowerCase();
-  if (normalized.includes("gemini")) return 1_048_576;
-  if (normalized.includes("claude")) return 200_000;
-  if (normalized.includes("gpt-4o") || normalized.includes("gpt-4.1")) return 128_000;
-  return 128_000;
-}
+type RemoteModel = SparkyRemoteModel;
 
 function contextWindowLabel(tokens: number): string {
-  return tokens >= 1_000_000 ? `${Math.round(tokens / 1_000_000)}m` : `${Math.round(tokens / 1_000)}k`;
+  if (tokens >= 1_000_000) {
+    const millions = tokens / 1_000_000;
+    return `${millions.toFixed(millions >= 10 ? 0 : 2).replace(/\.0+$/u, "").replace(/(\.\d*[1-9])0$/u, "$1")}m`;
+  }
+  return `${Math.round(tokens / 1_000)}k`;
 }
 
-function modelCapabilities(
-  provider: ProviderDefinition,
+export function modelCapabilitiesForRemoteModel(
+  providerPrefix: SparkyProviderPrefix,
   remoteModel: RemoteModel,
   modelId: string,
-) {
-  const reasoningEfforts =
-    remoteModel.reasoningEfforts && remoteModel.reasoningEfforts.length > 0
-      ? remoteModel.reasoningEfforts
-      : DEFAULT_REASONING_EFFORTS;
+): ReturnType<typeof createModelCapabilities> {
+  const reasoningEfforts = (remoteModel.reasoningEfforts ?? []).flatMap((effort) => {
+    const id = normalizeReasoningEffortId(effort.id);
+    return id ? [{ id }] : [];
+  });
+  const advertisedDefault = remoteModel.defaultReasoningEffort
+    ? normalizeReasoningEffortId(remoteModel.defaultReasoningEffort)
+    : undefined;
   const defaultReasoningEffort =
-    remoteModel.defaultReasoningEffort ??
-    (reasoningEfforts.some((effort) => effort.id === "medium") ? "medium" : reasoningEfforts[0]?.id);
-  const contextWindow = contextWindowTokensForModel(`${provider.prefix}/${modelId}`);
+    (advertisedDefault && reasoningEfforts.some((effort) => effort.id === advertisedDefault)
+      ? advertisedDefault
+      : undefined) ?? reasoningEfforts[0]?.id;
+  const contextWindow = remoteModel.contextWindowTokens;
+  const optionDescriptors = [];
+
+  if (reasoningEfforts.length > 0) {
+    optionDescriptors.push({
+      id: "reasoningEffort" as const,
+      label: "Reasoning",
+      type: "select" as const,
+      options: reasoningEfforts.map((effort) => ({
+        id: effort.id,
+        label: reasoningEffortLabel(effort.id),
+        ...(effort.id === defaultReasoningEffort ? { isDefault: true as const } : {}),
+      })),
+      ...(defaultReasoningEffort ? { currentValue: defaultReasoningEffort } : {}),
+    });
+  }
+
+  if (contextWindow !== undefined) {
+    optionDescriptors.push({
+      id: "contextWindow" as const,
+      label: "Context Window",
+      type: "select" as const,
+      options: [{ id: String(contextWindow), label: contextWindowLabel(contextWindow), isDefault: true as const }],
+      currentValue: String(contextWindow),
+    });
+  }
 
   return createModelCapabilities({
-    optionDescriptors: [
-      {
-        id: "reasoningEffort",
-        label: "Reasoning",
-        type: "select",
-        options: reasoningEfforts.map((effort) => ({
-          id: effort.id,
-          label: effort.label || humanizeModelId(effort.id),
-          ...(effort.id === defaultReasoningEffort ? { isDefault: true } : {}),
-        })),
-        ...(defaultReasoningEffort ? { currentValue: defaultReasoningEffort } : {}),
-      },
-      {
-        id: "contextWindow",
-        label: "Context Window",
-        type: "select",
-        options: [{ id: String(contextWindow), label: contextWindowLabel(contextWindow), isDefault: true }],
-        currentValue: String(contextWindow),
-      },
-    ],
+    optionDescriptors,
   });
 }
 
@@ -124,6 +128,10 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 
 function nonEmptyString(value: unknown): string | undefined {
   return typeof value === "string" && value.trim().length > 0 ? value.trim() : undefined;
+}
+
+function positiveInteger(value: unknown): number | undefined {
+  return typeof value === "number" && Number.isInteger(value) && value > 0 ? value : undefined;
 }
 
 function humanizeModelId(modelId: string): string {
@@ -146,41 +154,186 @@ function parseReasoningEfforts(value: unknown): ReadonlyArray<{
   readonly id: string;
   readonly label?: string;
 }> {
-  if (!Array.isArray(value)) return [];
-  return value.flatMap((entry) => {
-    if (typeof entry === "string") {
-      const id = nonEmptyString(entry);
-      return id ? [{ id }] : [];
+  const seen = new Set<string>();
+  const result: Array<{ readonly id: string }> = [];
+
+  const append = (rawValue: unknown) => {
+    const rawId = nonEmptyString(rawValue);
+    if (!rawId) return;
+    const id = normalizeReasoningEffortId(rawId);
+    if (!id || seen.has(id)) return;
+    seen.add(id);
+    result.push({ id });
+  };
+
+  const visit = (candidate: unknown): void => {
+    if (Array.isArray(candidate)) {
+      for (const entry of candidate) visit(entry);
+      return;
     }
-    if (!isRecord(entry)) return [];
-    const id =
-      nonEmptyString(entry.reasoningEffort) ??
-      nonEmptyString(entry.effort) ??
-      nonEmptyString(entry.id);
-    if (!id) return [];
-    const label = nonEmptyString(entry.label);
-    return [{ id, ...(label ? { label } : {}) }];
-  });
+    if (typeof candidate === "string") {
+      append(candidate);
+      return;
+    }
+    if (!isRecord(candidate)) return;
+
+    const type = nonEmptyString(candidate.type)?.toLowerCase();
+    if (type === "toggle") {
+      append("none");
+      return;
+    }
+    if (type) {
+      // models.dev also advertises budget_tokens. The composer currently
+      // exposes effort levels, so do not turn a numeric budget into a made-up
+      // level or accidentally display the metadata field name.
+      if (type !== "effort") return;
+    }
+
+    const nested =
+      candidate.values ??
+      candidate.options ??
+      candidate.efforts ??
+      candidate.supportedReasoningEfforts ??
+      candidate.supported_reasoning_efforts ??
+      candidate.supportedEfforts ??
+      candidate.supported_efforts;
+    if (nested !== undefined) {
+      visit(nested);
+      return;
+    }
+
+    const rawId =
+      nonEmptyString(candidate.reasoningEffort) ??
+      nonEmptyString(candidate.reasoning_effort) ??
+      nonEmptyString(candidate.effort) ??
+      nonEmptyString(candidate.id);
+    if (rawId) {
+      append(rawId);
+      return;
+    }
+
+    // Accept map-shaped capability responses such as { low: true, high: true }
+    // without treating arbitrary metadata fields as reasoning levels.
+    for (const [key, enabled] of Object.entries(candidate)) {
+      if (enabled === true) append(key);
+    }
+  };
+
+  visit(value);
+  return result;
 }
 
-function remoteModelFromRecord(value: Record<string, unknown>): RemoteModel | undefined {
-  const id = nonEmptyString(value.id) ?? nonEmptyString(value.model);
-  if (!id) return undefined;
-  const reasoningEfforts = parseReasoningEfforts(
-    value.supportedReasoningEfforts ??
-      value.supported_reasoning_efforts ??
-      value.reasoningEfforts ??
-      value.reasoning_efforts,
+function firstDefinedRecordValue(
+  records: ReadonlyArray<Record<string, unknown> | undefined>,
+  keys: ReadonlyArray<string>,
+): unknown {
+  for (const record of records) {
+    if (!record) continue;
+    for (const key of keys) {
+      if (record[key] !== undefined) return record[key];
+    }
+  }
+  return undefined;
+}
+
+function explicitReasoningSupport(
+  records: ReadonlyArray<Record<string, unknown> | undefined>,
+): boolean | undefined {
+  const raw = firstDefinedRecordValue(records, [
+    "reasoningSupported",
+    "reasoning_supported",
+    "supportsReasoning",
+    "supports_reasoning",
+    "reasoning",
+  ]);
+  return typeof raw === "boolean" ? raw : undefined;
+}
+
+function contextWindowTokensFromRecord(value: Record<string, unknown>): number | undefined {
+  const limit = isRecord(value.limit) ? value.limit : undefined;
+  const limits = isRecord(value.limits) ? value.limits : undefined;
+  return (
+    positiveInteger(value.contextWindowTokens) ??
+    positiveInteger(value.context_window_tokens) ??
+    positiveInteger(value.contextWindow) ??
+    positiveInteger(value.context_window) ??
+    positiveInteger(value.contextLength) ??
+    positiveInteger(value.context_length) ??
+    positiveInteger(value.inputTokenLimit) ??
+    positiveInteger(value.input_token_limit) ??
+    positiveInteger(value.maxContextTokens) ??
+    positiveInteger(value.max_context_tokens) ??
+    positiveInteger(limit?.context) ??
+    positiveInteger(limit?.context_window) ??
+    positiveInteger(limits?.context) ??
+    positiveInteger(limits?.context_window)
   );
-  const defaultReasoningEffort =
-    nonEmptyString(value.defaultReasoningEffort) ?? nonEmptyString(value.default_reasoning_effort);
+}
+
+export function parseSparkyRemoteModelRecord(
+  value: Record<string, unknown>,
+  fallbackId?: string,
+): RemoteModel | undefined {
+  const id =
+    nonEmptyString(value.id) ??
+    nonEmptyString(value.model) ??
+    nonEmptyString(value.slug) ??
+    nonEmptyString(fallbackId) ??
+    nonEmptyString(value.name)?.replace(/^models\//u, "");
+  if (!id) return undefined;
+  const reasoning = isRecord(value.reasoning) ? value.reasoning : undefined;
+  const capabilities = isRecord(value.capabilities) ? value.capabilities : undefined;
+  const reasoningRecords = [value, reasoning, capabilities];
+  const reasoningValue = firstDefinedRecordValue(reasoningRecords, [
+    "supportedReasoningEfforts",
+    "supported_reasoning_efforts",
+    "supportedReasoningLevels",
+    "supported_reasoning_levels",
+    "reasoningEfforts",
+    "reasoning_efforts",
+    "reasoning_options",
+    "reasoningOptions",
+    "supportedOptions",
+    "supported_options",
+  ]);
+  const reasoningFieldPresent = reasoningValue !== undefined;
+  const reasoningEfforts = parseReasoningEfforts(reasoningValue);
+  const explicitSupport = explicitReasoningSupport(reasoningRecords);
+  const reasoningSupported =
+    explicitSupport === false
+      ? false
+      : reasoningEfforts.length > 0
+        ? undefined
+        : explicitSupport ?? (reasoningFieldPresent ? false : undefined);
+  const defaultReasoningEffortRaw =
+    nonEmptyString(value.defaultReasoningEffort) ??
+    nonEmptyString(value.default_reasoning_effort) ??
+    nonEmptyString(value.defaultReasoningLevel) ??
+    nonEmptyString(value.default_reasoning_level) ??
+    nonEmptyString(reasoning?.defaultReasoningEffort) ??
+    nonEmptyString(reasoning?.default_reasoning_effort) ??
+    nonEmptyString(reasoning?.default) ??
+    nonEmptyString(capabilities?.defaultReasoningEffort) ??
+    nonEmptyString(capabilities?.default_reasoning_effort);
+  const defaultReasoningEffort = defaultReasoningEffortRaw
+    ? normalizeReasoningEffortId(defaultReasoningEffortRaw)
+    : undefined;
+  const contextWindowTokens = contextWindowTokensFromRecord(value);
+  const name =
+    nonEmptyString(value.display_name) ??
+    nonEmptyString(value.displayName) ??
+    nonEmptyString(value.name);
   return {
     id,
-    name: nonEmptyString(value.display_name) ?? nonEmptyString(value.displayName),
+    ...(name ? { name } : {}),
     ...(reasoningEfforts.length > 0 ? { reasoningEfforts } : {}),
+    ...(reasoningSupported !== undefined ? { reasoningSupported } : {}),
     ...(defaultReasoningEffort ? { defaultReasoningEffort } : {}),
+    ...(contextWindowTokens ? { contextWindowTokens } : {}),
   };
 }
+
+const remoteModelFromRecord = parseSparkyRemoteModelRecord;
 
 async function fetchJson(
   fetchImplementation: FetchImplementation,
@@ -202,8 +355,122 @@ async function fetchJson(
 }
 
 function parseOpenAICompatibleModels(payload: Record<string, unknown>): ReadonlyArray<RemoteModel> {
-  if (!Array.isArray(payload.data)) return [];
-  return payload.data.flatMap((value) => (isRecord(value) ? remoteModelFromRecord(value) ?? [] : []));
+  const entries = Array.isArray(payload.data)
+    ? payload.data
+    : Array.isArray(payload.models)
+      ? payload.models
+      : [];
+  return entries.flatMap((value) => (isRecord(value) ? remoteModelFromRecord(value) ?? [] : []));
+}
+
+const MODELS_DEV_URL = "https://models.dev/api.json";
+
+type ModelsDevCatalog = Record<string, unknown>;
+
+async function loadModelsDevCatalog(
+  fetchImplementation: FetchImplementation,
+): Promise<ModelsDevCatalog | undefined> {
+  try {
+    return await fetchJson(fetchImplementation, MODELS_DEV_URL, {
+      headers: { Accept: "application/json" },
+    });
+  } catch {
+    // The provider's own catalog remains authoritative when the optional
+    // metadata registry is unavailable. Never fail model discovery or invent
+    // a broad hard-coded effort list just because this enrichment request
+    // failed.
+    return undefined;
+  }
+}
+
+function modelsDevModelsForProvider(
+  catalog: ModelsDevCatalog | undefined,
+  providerPrefix: SparkyProviderPrefix,
+): ReadonlyMap<string, RemoteModel> {
+  if (!catalog) return new Map();
+  const metadataProvider =
+    (isRecord(catalog[providerPrefix]) ? catalog[providerPrefix] : undefined) ??
+    (providerPrefix === "openai-codex" && isRecord(catalog.openai)
+      ? catalog.openai
+      : undefined);
+  if (!metadataProvider || !isRecord(metadataProvider.models)) return new Map();
+
+  const models = new Map<string, RemoteModel>();
+  for (const [fallbackId, value] of Object.entries(metadataProvider.models)) {
+    if (!isRecord(value)) continue;
+    const model = remoteModelFromRecord(value, fallbackId);
+    if (!model) continue;
+    models.set(model.id.replace(/^models\//u, "").toLowerCase(), model);
+  }
+  return models;
+}
+
+/**
+ * Load the optional capability registry once for a provider. The provider's
+ * own model response remains authoritative; this map only fills fields that
+ * the provider omitted (a common case for OpenCode Zen and custom Codex
+ * models). A failure returns an empty map so discovery stays fail-closed.
+ */
+export async function loadModelsDevModelMap(
+  providerPrefix: SparkyProviderPrefix,
+  fetchImplementation: FetchImplementation = globalThis.fetch,
+): Promise<ReadonlyMap<string, SparkyRemoteModel>> {
+  return modelsDevModelsForProvider(await loadModelsDevCatalog(fetchImplementation), providerPrefix);
+}
+
+function mergeRemoteModel(
+  base: RemoteModel,
+  metadata: RemoteModel | undefined,
+  metadataCapabilitiesAreAuthoritative = false,
+): RemoteModel {
+  if (!metadata) return base;
+  const metadataHasReasoning =
+    metadata.reasoningEfforts !== undefined || metadata.reasoningSupported !== undefined;
+  const reasoningEfforts =
+    metadataCapabilitiesAreAuthoritative && metadataHasReasoning
+      ? metadata.reasoningEfforts
+      : base.reasoningEfforts && base.reasoningEfforts.length > 0
+        ? base.reasoningEfforts
+        : base.reasoningSupported === false
+          ? undefined
+          : metadata.reasoningEfforts;
+  const reasoningSupported =
+    metadataCapabilitiesAreAuthoritative && metadataHasReasoning
+      ? metadata.reasoningSupported
+      : base.reasoningSupported ?? metadata.reasoningSupported;
+  const name = base.name ?? metadata.name;
+  const defaultReasoningEffort =
+    metadataCapabilitiesAreAuthoritative && metadataHasReasoning
+      ? metadata.defaultReasoningEffort
+      : base.defaultReasoningEffort ?? metadata.defaultReasoningEffort;
+  const contextWindowTokens =
+    metadataCapabilitiesAreAuthoritative && metadata.contextWindowTokens !== undefined
+      ? metadata.contextWindowTokens
+      : base.contextWindowTokens ?? metadata.contextWindowTokens;
+  return {
+    id: base.id,
+    ...(name ? { name } : {}),
+    ...(reasoningEfforts && reasoningEfforts.length > 0 ? { reasoningEfforts } : {}),
+    ...(reasoningSupported !== undefined ? { reasoningSupported } : {}),
+    ...(defaultReasoningEffort ? { defaultReasoningEffort } : {}),
+    ...(contextWindowTokens ? { contextWindowTokens } : {}),
+  };
+}
+
+function enrichRemoteModels(
+  providerPrefix: ProviderDefinition["prefix"],
+  remoteModels: ReadonlyArray<RemoteModel>,
+  catalog: ModelsDevCatalog | undefined,
+): ReadonlyArray<RemoteModel> {
+  const metadataModels = modelsDevModelsForProvider(catalog, providerPrefix);
+  if (metadataModels.size === 0) return remoteModels;
+  return remoteModels.map((model) =>
+    mergeRemoteModel(
+      model,
+      metadataModels.get(model.id.replace(/^models\//u, "").toLowerCase()),
+      providerPrefix === "openai-codex",
+    ),
+  );
 }
 
 async function loadOpenAIModels(
@@ -267,7 +534,7 @@ async function loadGoogleModels(
         if (!methods.includes("generateContent")) continue;
         const id = nonEmptyString(value.name)?.replace(/^models\//u, "");
         if (!id) continue;
-        models.push(remoteModelFromRecord(value) ?? { id });
+        models.push(remoteModelFromRecord(value, id) ?? { id });
       }
     }
     pageToken = nonEmptyString(payload.nextPageToken);
@@ -295,6 +562,7 @@ async function loadCodexModels(
   const binaryPath = environment.SPARKY_CODEX_BINARY?.trim() || "codex";
   const codexHome =
     environment.SPARKY_CODEX_HOME?.trim() || environment.CODEX_HOME?.trim() || undefined;
+  const cachedModels = loadCodexModelsCache(environment, codexHome);
   return new Promise((resolve, reject) => {
     const child = NodeChildProcess.spawn(binaryPath, ["app-server"], {
       env: { ...environment, ...(codexHome ? { CODEX_HOME: codexHome } : {}) },
@@ -309,15 +577,26 @@ async function loadCodexModels(
       if (settled) return;
       settled = true;
       child.kill();
-      reject(new Error("Codex model discovery timed out"));
+      if (cachedModels.length > 0) {
+        resolve(cachedModels);
+      } else {
+        reject(new Error("Codex model discovery timed out"));
+      }
     }, REQUEST_TIMEOUT_MS);
     const finish = (error?: Error, models?: ReadonlyArray<RemoteModel>) => {
       if (settled) return;
       settled = true;
       clearTimeout(timeout);
       child.kill();
-      if (error) reject(error);
-      else resolve(models ?? []);
+      if (error) {
+        if (cachedModels.length > 0) {
+          resolve(cachedModels);
+        } else {
+          reject(error);
+        }
+      } else {
+        resolve(mergeCodexRemoteModels(models ?? [], cachedModels));
+      }
     };
     const send = (message: Record<string, unknown>) => {
       child.stdin.write(`${JSON.stringify(message)}\n`);
@@ -346,7 +625,11 @@ async function loadCodexModels(
           return;
         }
         const result = isRecord(message.result) ? message.result : {};
-        const data = Array.isArray(result.data) ? result.data : [];
+        const data = Array.isArray(result.data)
+          ? result.data
+          : Array.isArray(result.models)
+            ? result.models
+            : [];
         const models = data.flatMap((entry) =>
           isRecord(entry) ? remoteModelFromRecord(entry) ?? [] : [],
         );
@@ -382,6 +665,49 @@ async function loadCodexModels(
       },
     });
   });
+}
+
+function codexHomePath(environment: NodeJS.ProcessEnv, explicitHome?: string): string | undefined {
+  const configured = explicitHome?.trim() || environment.SPARKY_CODEX_HOME?.trim() || environment.CODEX_HOME?.trim();
+  if (configured) return configured.replace(/^~(?=$|[\\/])/u, environment.USERPROFILE ?? environment.HOME ?? "~");
+  const home = environment.USERPROFILE?.trim() || environment.HOME?.trim();
+  return home ? NodePath.join(home, ".codex") : undefined;
+}
+
+/** Read Codex's own model cache without exposing any credential fields. */
+export function loadCodexModelsCache(
+  environment: NodeJS.ProcessEnv,
+  explicitHome?: string,
+): ReadonlyArray<SparkyRemoteModel> {
+  const home = codexHomePath(environment, explicitHome);
+  if (!home) return [];
+  try {
+    const payload: unknown = JSON.parse(NodeFS.readFileSync(NodePath.join(home, "models_cache.json"), "utf8"));
+    if (!isRecord(payload) || !Array.isArray(payload.models)) return [];
+    return payload.models.flatMap((entry) => {
+      if (!isRecord(entry) || entry.hidden === true || entry.supported_in_api === false) return [];
+      return remoteModelFromRecord(entry) ?? [];
+    });
+  } catch {
+    return [];
+  }
+}
+
+export function mergeCodexRemoteModels(
+  liveModels: ReadonlyArray<SparkyRemoteModel>,
+  cachedModels: ReadonlyArray<SparkyRemoteModel>,
+): ReadonlyArray<SparkyRemoteModel> {
+  const merged = [...liveModels];
+  const indexes = new Map(merged.map((model, index) => [model.id.toLowerCase(), index]));
+  for (const cached of cachedModels) {
+    const key = cached.id.toLowerCase();
+    const existingIndex = indexes.get(key);
+    if (existingIndex === undefined) {
+      indexes.set(key, merged.length);
+      merged.push(cached);
+    }
+  }
+  return merged;
 }
 
 export type CodexModelLoader = (
@@ -436,6 +762,14 @@ export async function discoverSparkyModels(
     return apiKey ? [{ provider, apiKey }] : [];
   });
 
+  // Several otherwise valid provider model endpoints expose ids only. Fetch
+  // the live capability registry once per discovery pass so API-key catalogs
+  // (especially OpenCode Zen) get the same exact per-model reasoning list as
+  // the native OAuth model/list path. This is enrichment only and is allowed
+  // to fail closed.
+  const modelsDevCatalogPromise =
+    configured.length > 0 ? loadModelsDevCatalog(fetchImplementation) : Promise.resolve(undefined);
+
   const results = await Promise.all(
     configured.map(async ({ provider, apiKey }) => {
       try {
@@ -443,23 +777,30 @@ export async function discoverSparkyModels(
           provider.prefix === "openai-codex"
             ? await codexModelLoader(environment)
             : await provider.load(apiKey, fetchImplementation, environment);
+        const enrichedRemoteModels = enrichRemoteModels(
+          provider.prefix,
+          remoteModels,
+          await modelsDevCatalogPromise,
+        );
         const seen = new Set<string>();
-        const models = remoteModels.flatMap((remoteModel): ReadonlyArray<ServerProviderModel> => {
-          const id = remoteModel.id.trim().replace(/^models\//u, "");
-          if (!id || seen.has(id)) return [];
-          seen.add(id);
-          const name = remoteModel.name?.trim() || humanizeModelId(id);
-          return [
-            {
-              slug: `${provider.prefix}/${id}`,
-              name,
-              shortName: name,
-              subProvider: provider.label,
-              isCustom: false,
-              capabilities: modelCapabilities(provider, remoteModel, id),
-            },
-          ];
-        });
+        const models = enrichedRemoteModels.flatMap(
+          (remoteModel): ReadonlyArray<ServerProviderModel> => {
+            const id = remoteModel.id.trim().replace(/^models\//u, "");
+            if (!id || seen.has(id)) return [];
+            seen.add(id);
+            const name = remoteModel.name?.trim() || humanizeModelId(id);
+            return [
+              {
+                slug: `${provider.prefix}/${id}`,
+                name,
+                shortName: name,
+                subProvider: provider.label,
+                isCustom: false,
+                capabilities: modelCapabilitiesForRemoteModel(provider.prefix, remoteModel, id),
+              },
+            ];
+          },
+        );
         return { models, error: undefined };
       } catch (cause) {
         const detail = cause instanceof Error ? cause.message : String(cause);

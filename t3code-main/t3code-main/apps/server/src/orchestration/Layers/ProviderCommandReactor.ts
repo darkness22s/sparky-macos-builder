@@ -739,11 +739,12 @@ const make = Effect.gen(function* () {
       readonly messageText: string;
       readonly attachments?: ReadonlyArray<ChatAttachment>;
       readonly titleSeed?: string;
+      readonly modelSelection?: ModelSelection;
     }) {
       const attachments = input.attachments ?? [];
       yield* Effect.gen(function* () {
-        const { textGenerationModelSelection: modelSelection } =
-          yield* serverSettingsService.getSettings;
+        const modelSelection =
+          input.modelSelection ?? (yield* serverSettingsService.getSettings).textGenerationModelSelection;
 
         const generated = yield* textGeneration.generateThreadTitle({
           cwd: input.cwd,
@@ -830,6 +831,7 @@ const make = Effect.gen(function* () {
           threadId: event.payload.threadId,
           cwd: generationCwd,
           ...generationInput,
+          modelSelection: event.payload.modelSelection ?? thread.modelSelection,
         }).pipe(Effect.forkScoped);
       }
     }

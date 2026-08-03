@@ -19,7 +19,7 @@ pub use grep::GrepTool;
 pub use ls::LsTool;
 pub use mcp::register_http_mcp_tools;
 pub use read::ReadTool;
-pub use registry::ToolRegistry;
+pub use registry::{is_plan_safe_tool, ToolRegistry};
 pub use tool::{Tool, ToolExecutionMode, ToolExecutionResult};
 pub use user_input::{AskTool, UserInputHandler};
 pub use web_search::WebSearchTool;

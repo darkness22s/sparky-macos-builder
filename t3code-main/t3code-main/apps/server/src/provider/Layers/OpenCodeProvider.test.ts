@@ -193,6 +193,10 @@ it.layer(testLayer)("checkOpenCodeProviderStatus", (it) => {
         variantDescriptor.options.find((option) => option.isDefault === true)?.id,
         "medium",
       );
+      NodeAssert.deepEqual(
+        variantDescriptor.options.map((option) => option.label),
+        ["None", "Low", "Medium", "High", "Extra High"],
+      );
       const agentDescriptor = model.capabilities?.optionDescriptors?.find(
         (descriptor) => descriptor.id === "agent" && descriptor.type === "select",
       );

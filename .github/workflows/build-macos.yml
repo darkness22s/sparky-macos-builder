@@ -10,11 +10,20 @@ permissions:
   contents: write
 
 jobs:
+  prepare-release:
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    steps:
+      - name: Create draft GitHub release
+        run: |
+          gh release view "${GITHUB_REF_NAME}" >/dev/null 2>&1 || gh release create "${GITHUB_REF_NAME}" --draft --title "Sparky ${GITHUB_REF_NAME#v}" --notes "Sparky ${GITHUB_REF_NAME#v} desktop installers"
+        env:
+          GH_TOKEN: ${{ github.token }}
+
   build-macos-x64:
-    runs-on: macos-14
-    defaults:
-      run:
-        working-directory: t3code-main/t3code-main
+    needs: [prepare-release]
+    if: always() && (needs.prepare-release.result == 'success' || needs.prepare-release.result == 'skipped')
+    runs-on: macos-13
 
     steps:
       - uses: actions/checkout@v4
@@ -37,22 +46,22 @@ jobs:
           target: x86_64-apple-darwin
 
       - run: cargo build --release -p sparky_cli
-        working-directory: .
+        working-directory: ${{ github.workspace }}
 
       - run: pnpm install --frozen-lockfile
-        working-directory: t3code-main/t3code-main
+        working-directory: ${{ github.workspace }}/t3code-main/t3code-main
         env:
           PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD: '1'
           PUPPETEER_SKIP_DOWNLOAD: 'true'
           ELECTRON_SKIP_BINARY_DOWNLOAD: '1'
 
       - run: pnpm build
-        working-directory: t3code-main/t3code-main
+        working-directory: ${{ github.workspace }}/t3code-main/t3code-main
         env:
           NODE_ENV: production
 
       - run: pnpm dist:desktop:dmg:x64
-        working-directory: t3code-main/t3code-main
+        working-directory: ${{ github.workspace }}/t3code-main/t3code-main
         env:
           NODE_ENV: production
           SPARKY_UPDATE_URL: https://sparky.llc/get/updates/macos/x64
@@ -84,10 +93,9 @@ jobs:
           GH_TOKEN: ${{ github.token }}
 
   build-macos-arm64:
+    needs: [prepare-release]
+    if: always() && (needs.prepare-release.result == 'success' || needs.prepare-release.result == 'skipped')
     runs-on: macos-latest
-    defaults:
-      run:
-        working-directory: t3code-main/t3code-main
 
     steps:
       - uses: actions/checkout@v4
@@ -110,22 +118,22 @@ jobs:
           target: aarch64-apple-darwin
 
       - run: cargo build --release -p sparky_cli
-        working-directory: .
+        working-directory: ${{ github.workspace }}
 
       - run: pnpm install --frozen-lockfile
-        working-directory: t3code-main/t3code-main
+        working-directory: ${{ github.workspace }}/t3code-main/t3code-main
         env:
           PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD: '1'
           PUPPETEER_SKIP_DOWNLOAD: 'true'
           ELECTRON_SKIP_BINARY_DOWNLOAD: '1'
 
       - run: pnpm build
-        working-directory: t3code-main/t3code-main
+        working-directory: ${{ github.workspace }}/t3code-main/t3code-main
         env:
           NODE_ENV: production
 
       - run: pnpm dist:desktop:dmg:arm64
-        working-directory: t3code-main/t3code-main
+        working-directory: ${{ github.workspace }}/t3code-main/t3code-main
         env:
           NODE_ENV: production
           SPARKY_UPDATE_URL: https://sparky.llc/get/updates/macos/arm64
@@ -157,10 +165,9 @@ jobs:
           GH_TOKEN: ${{ github.token }}
 
   build-windows:
+    needs: [prepare-release]
+    if: always() && (needs.prepare-release.result == 'success' || needs.prepare-release.result == 'skipped')
     runs-on: windows-latest
-    defaults:
-      run:
-        working-directory: t3code-main/t3code-main
 
     steps:
       - uses: actions/checkout@v4
@@ -181,22 +188,22 @@ jobs:
         uses: actions-rust-lang/setup-rust-toolchain@v1
 
       - run: cargo build --release -p sparky_cli
-        working-directory: .
+        working-directory: ${{ github.workspace }}
 
       - run: pnpm install --frozen-lockfile
-        working-directory: t3code-main/t3code-main
+        working-directory: ${{ github.workspace }}/t3code-main/t3code-main
         env:
           PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD: '1'
           PUPPETEER_SKIP_DOWNLOAD: 'true'
           ELECTRON_SKIP_BINARY_DOWNLOAD: '1'
 
       - run: pnpm build
-        working-directory: t3code-main/t3code-main
+        working-directory: ${{ github.workspace }}/t3code-main/t3code-main
         env:
           NODE_ENV: production
 
       - run: pnpm dist:desktop:win:x64
-        working-directory: t3code-main/t3code-main
+        working-directory: ${{ github.workspace }}/t3code-main/t3code-main
         env:
           NODE_ENV: production
           SPARKY_UPDATE_URL: https://sparky.llc/get/updates/windows

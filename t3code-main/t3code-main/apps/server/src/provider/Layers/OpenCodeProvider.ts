@@ -8,7 +8,7 @@ import * as Data from "effect/Data";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 
-import { createModelCapabilities } from "@t3tools/shared/model";
+import { createModelCapabilities, reasoningEffortLabel } from "@t3tools/shared/model";
 import { compareSemverVersions } from "@t3tools/shared/semver";
 import {
   buildServerProvider,
@@ -22,6 +22,11 @@ import {
   openCodeRuntimeErrorDetail,
   type OpenCodeInventory,
 } from "../opencodeRuntime.ts";
+import {
+  loadModelsDevModelMap,
+  modelCapabilitiesForRemoteModel,
+  type SparkyRemoteModel,
+} from "../Drivers/SparkyModelCatalog.ts";
 import type { Agent, ProviderListResponse } from "@opencode-ai/sdk/v2";
 
 const OPENCODE_PRESENTATION = {
@@ -144,6 +149,20 @@ function titleCaseSlug(value: string): string {
   return segments.join(" ");
 }
 
+function openCodeVariantLabel(value: string): string {
+  const normalized = value.trim().toLowerCase();
+  if (
+    ["none", "minimal", "low", "medium", "high", "xhigh", "max", "ultra"].includes(
+      normalized,
+    ) ||
+    normalized === "extra-high" ||
+    normalized === "super-high"
+  ) {
+    return reasoningEffortLabel(value);
+  }
+  return titleCaseSlug(value);
+}
+
 function inferDefaultVariant(
   providerID: string,
   variants: ReadonlyArray<string>,
@@ -177,8 +196,8 @@ function openCodeCapabilitiesForModel(input: {
   const defaultVariant = inferDefaultVariant(input.providerID, variantValues);
   const variantOptions = variantValues.map((value) =>
     defaultVariant === value
-      ? { id: value, label: titleCaseSlug(value), isDefault: true as const }
-      : { id: value, label: titleCaseSlug(value) },
+      ? { id: value, label: openCodeVariantLabel(value), isDefault: true as const }
+      : { id: value, label: openCodeVariantLabel(value) },
   );
   const primaryAgents = input.agents.filter(
     (agent) => !agent.hidden && (agent.mode === "primary" || agent.mode === "all"),
@@ -215,6 +234,59 @@ function openCodeCapabilitiesForModel(input: {
         : []),
     ],
   });
+}
+
+function openCodeModelId(slug: string): string {
+  const slash = slug.lastIndexOf("/");
+  return (slash >= 0 ? slug.slice(slash + 1) : slug).trim();
+}
+
+/**
+ * OpenCode's inventory often reports a model id with no variants (notably
+ * Zen). Fill that gap from the live capability registry while preserving any
+ * provider-reported variant or agent descriptor as authoritative.
+ */
+export function mergeOpenCodeModelCapabilities(
+  model: ServerProviderModel,
+  metadata: SparkyRemoteModel | undefined,
+): ServerProviderModel {
+  if (!metadata) return model;
+  const remoteCapabilities = modelCapabilitiesForRemoteModel(
+    "opencode",
+    metadata,
+    openCodeModelId(model.slug),
+  );
+  const remoteDescriptors = remoteCapabilities.optionDescriptors ?? [];
+  const currentDescriptors = [...(model.capabilities?.optionDescriptors ?? [])];
+  const hasVariant = currentDescriptors.some((descriptor) => descriptor.id === "variant");
+  const hasContextWindow = currentDescriptors.some((descriptor) => descriptor.id === "contextWindow");
+  const remoteReasoning = remoteDescriptors.find((descriptor) => descriptor.id === "reasoningEffort");
+  const remoteContextWindow = remoteDescriptors.find((descriptor) => descriptor.id === "contextWindow");
+  const additions = [];
+
+  if (!hasVariant && remoteReasoning?.type === "select") {
+    additions.push({ ...remoteReasoning, id: "variant" as const });
+  }
+  if (!hasContextWindow && remoteContextWindow) {
+    additions.push(remoteContextWindow);
+  }
+  if (additions.length === 0) return model;
+
+  return {
+    ...model,
+    capabilities: createModelCapabilities({
+      optionDescriptors: [...additions, ...currentDescriptors],
+    }),
+  };
+}
+
+export function enrichOpenCodeModelsWithCapabilities(
+  models: ReadonlyArray<ServerProviderModel>,
+  metadataByModel: ReadonlyMap<string, SparkyRemoteModel>,
+): ReadonlyArray<ServerProviderModel> {
+  return models.map((model) =>
+    mergeOpenCodeModelCapabilities(model, metadataByModel.get(openCodeModelId(model.slug).toLowerCase())),
+  );
 }
 
 function flattenOpenCodeModels(input: OpenCodeInventory): ReadonlyArray<ServerProviderModel> {
@@ -299,6 +371,7 @@ export const checkOpenCodeProviderStatus = Effect.fn("checkOpenCodeProviderStatu
   openCodeSettings: OpenCodeSettings,
   cwd: string,
   environment?: NodeJS.ProcessEnv,
+  fetchImplementation: typeof globalThis.fetch = globalThis.fetch,
 ): Effect.fn.Return<ServerProviderDraft, never, OpenCodeRuntime> {
   const openCodeRuntime = yield* OpenCodeRuntime;
   const resolvedEnvironment = environment ?? process.env;
@@ -424,10 +497,17 @@ export const checkOpenCodeProviderStatus = Effect.fn("checkOpenCodeProviderStatu
     return fallback(Cause.squash(inventoryExit.cause), version);
   }
 
-  const models = providerModelsFromSettings(
-    flattenOpenCodeModels(inventoryExit.value),
-    customModels,
-    DEFAULT_OPENCODE_MODEL_CAPABILITIES,
+  const modelsDevMetadata = yield* Effect.tryPromise({
+    try: () => loadModelsDevModelMap("opencode", fetchImplementation),
+    catch: () => new Map<string, SparkyRemoteModel>(),
+  }).pipe(Effect.orElseSucceed(() => new Map<string, SparkyRemoteModel>()));
+  const models = enrichOpenCodeModelsWithCapabilities(
+    providerModelsFromSettings(
+      flattenOpenCodeModels(inventoryExit.value),
+      customModels,
+      DEFAULT_OPENCODE_MODEL_CAPABILITIES,
+    ),
+    modelsDevMetadata,
   );
   const connectedCount = inventoryExit.value.providerList.connected.length;
   return buildServerProvider({

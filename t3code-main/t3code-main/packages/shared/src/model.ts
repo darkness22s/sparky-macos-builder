@@ -10,7 +10,56 @@ import {
   type ProviderOptionSelection,
 } from "@t3tools/contracts";
 
+const REASONING_EFFORT_LABELS: Readonly<Record<string, string>> = {
+  none: "None",
+  minimal: "Minimal",
+  low: "Low",
+  medium: "Medium",
+  high: "High",
+  xhigh: "Extra High",
+  max: "Max",
+  ultra: "Ultra",
+  "super-high": "Super High",
+};
+
 const DEFAULT_PROVIDER_DRIVER_KIND = ProviderDriverKind.make("codex");
+
+/**
+ * Normalize provider-specific spellings to the ids understood by the
+ * runtime. Keeping this in shared code prevents each provider path from
+ * inventing a different reasoning selector.
+ */
+export function normalizeReasoningEffortId(value: string): string {
+  const normalized = value.trim().toLowerCase().replace(/\s+/gu, "-");
+  switch (normalized) {
+    case "extra-high":
+    case "extra_high":
+    case "x-high":
+    case "x_high":
+      return "xhigh";
+    case "off":
+    case "disabled":
+    case "no-reasoning":
+    case "no_reasoning":
+      return "none";
+    default:
+      return normalized;
+  }
+}
+
+/** Use compact, stable labels in the composer instead of provider prose. */
+export function reasoningEffortLabel(value: string): string {
+  const id = normalizeReasoningEffortId(value);
+  const standardLabel = REASONING_EFFORT_LABELS[id];
+  if (standardLabel) {
+    return standardLabel;
+  }
+  return id
+    .split(/[-_/]+/u)
+    .filter(Boolean)
+    .map((part) => `${part.charAt(0).toUpperCase()}${part.slice(1)}`)
+    .join(" ");
+}
 
 export interface SelectableModelOption {
   slug: string;

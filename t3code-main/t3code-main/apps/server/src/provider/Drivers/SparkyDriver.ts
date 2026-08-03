@@ -62,7 +62,7 @@ function makeSnapshot(input: {
     displayName: input.displayName,
     ...(input.accentColor ? { accentColor: input.accentColor } : {}),
     continuation: { groupKey: input.continuationKey },
-    showInteractionModeToggle: false,
+    showInteractionModeToggle: true,
     requiresNewThreadForModelChange: false,
     enabled: input.enabled,
     installed: input.binaryInstalled,
@@ -226,6 +226,19 @@ export const SparkyDriver: ProviderDriver<SparkySettings, ServerSettingsService>
         instanceId,
         binaryPath,
         environment: processEnvironment,
+        getModelCapabilities: (model) =>
+          Ref.get(snapshotRef).pipe(
+            Effect.map((snapshot) => {
+              const selected = snapshot.models.find((candidate) => candidate.slug === model);
+              if (selected) return selected.capabilities;
+              const slash = model.lastIndexOf("/");
+              const modelId = slash >= 0 ? model.slice(slash + 1) : model;
+              return (
+                snapshot.models.find((candidate) => candidate.slug.endsWith(`/${modelId}`))?.capabilities ??
+                null
+              );
+            }),
+          ),
         getCustomInstructions: () =>
           serverSettings.getSettings.pipe(
             Effect.map((settings) => {

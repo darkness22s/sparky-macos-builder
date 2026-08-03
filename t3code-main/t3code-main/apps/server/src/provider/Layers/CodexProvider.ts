@@ -24,9 +24,19 @@ import type {
 } from "@t3tools/contracts";
 import { PREFERRED_DEFAULT_CODEX_MODELS, ServerSettingsError } from "@t3tools/contracts";
 
-import { createModelCapabilities } from "@t3tools/shared/model";
+import {
+  createModelCapabilities,
+  normalizeReasoningEffortId,
+  reasoningEffortLabel,
+} from "@t3tools/shared/model";
 import { resolveSpawnCommand } from "@t3tools/shared/shell";
 import { codexAppServerArgs, resolveCodexLaunchArgs } from "./codexLaunchArgs.ts";
+import {
+  loadCodexModelsCache,
+  loadModelsDevModelMap,
+  modelCapabilitiesForRemoteModel,
+  type SparkyRemoteModel,
+} from "../Drivers/SparkyModelCatalog.ts";
 import {
   AUTH_PROBE_TIMEOUT_MS,
   buildServerProvider,
@@ -50,22 +60,7 @@ export interface CodexAppServerProviderSnapshot {
   readonly skills: ReadonlyArray<ServerProviderSkill>;
 }
 
-const REASONING_EFFORT_LABELS: Readonly<Record<string, string>> = {
-  none: "None",
-  minimal: "Minimal",
-  low: "Low",
-  medium: "Medium",
-  high: "High",
-  xhigh: "Extra High",
-  max: "Max",
-  ultra: "Ultra",
-};
-
 const DEFAULT_SERVICE_TIER_ID = "default";
-
-function reasoningEffortLabel(reasoningEffort: string): string {
-  return REASONING_EFFORT_LABELS[reasoningEffort] ?? reasoningEffort;
-}
 
 function codexAccountAuthLabel(account: CodexSchema.V2GetAccountResponse["account"]) {
   if (!account) return undefined;
@@ -110,18 +105,20 @@ function codexAccountEmail(account: CodexSchema.V2GetAccountResponse["account"])
 export function mapCodexModelCapabilities(
   model: CodexSchema.V2ModelListResponse__Model,
 ): ModelCapabilities {
-  const reasoningOptions = model.supportedReasoningEfforts.map(({ reasoningEffort }) =>
-    reasoningEffort === model.defaultReasoningEffort
-      ? {
-          id: reasoningEffort,
-          label: reasoningEffortLabel(reasoningEffort),
-          isDefault: true,
-        }
-      : {
-          id: reasoningEffort,
-          label: reasoningEffortLabel(reasoningEffort),
-        },
-  );
+  const defaultReasoningEffort = normalizeReasoningEffortId(model.defaultReasoningEffort);
+  const seenReasoningEfforts = new Set<string>();
+  const reasoningOptions = model.supportedReasoningEfforts.flatMap(({ reasoningEffort }) => {
+    const id = normalizeReasoningEffortId(reasoningEffort);
+    if (!id || seenReasoningEfforts.has(id)) return [];
+    seenReasoningEfforts.add(id);
+    return [
+      {
+        id,
+        label: reasoningEffortLabel(id),
+        ...(id === defaultReasoningEffort ? { isDefault: true } : {}),
+      },
+    ];
+  });
   const defaultReasoning = reasoningOptions.find((option) => option.isDefault)?.id;
   const serviceTiers =
     model.serviceTiers && model.serviceTiers.length > 0
@@ -173,6 +170,114 @@ export function mapCodexModelCapabilities(
   return createModelCapabilities({
     optionDescriptors,
   });
+}
+
+function mergeModelCapabilities(
+  current: ModelCapabilities | null | undefined,
+  enrichment: ModelCapabilities,
+  replaceAuthoritativeDescriptors = false,
+): ModelCapabilities {
+  const descriptors = [...(current?.optionDescriptors ?? [])];
+  const existingIds = new Set(descriptors.map((descriptor) => descriptor.id));
+  for (const descriptor of enrichment.optionDescriptors ?? []) {
+    if (existingIds.has(descriptor.id)) {
+      if (
+        replaceAuthoritativeDescriptors &&
+        (descriptor.id === "reasoningEffort" || descriptor.id === "contextWindow")
+      ) {
+        const index = descriptors.findIndex((entry) => entry.id === descriptor.id);
+        if (index >= 0) descriptors[index] = descriptor;
+      }
+      continue;
+    }
+    existingIds.add(descriptor.id);
+    descriptors.push(descriptor);
+  }
+  return createModelCapabilities({ optionDescriptors: descriptors });
+}
+
+function codexModelId(slug: string): string {
+  const slash = slug.lastIndexOf("/");
+  return (slash >= 0 ? slug.slice(slash + 1) : slug).trim();
+}
+
+/** Merge provider metadata only into fields the native Codex response omitted. */
+export function mergeCodexModelCapabilities(
+  model: ServerProviderModel,
+  metadata: SparkyRemoteModel | undefined,
+): ServerProviderModel {
+  if (!metadata) return model;
+  const enrichment = modelCapabilitiesForRemoteModel(
+    "openai-codex",
+    metadata,
+    codexModelId(model.slug),
+  );
+  if ((enrichment.optionDescriptors?.length ?? 0) === 0) return model;
+  return {
+    ...model,
+    capabilities: mergeModelCapabilities(model.capabilities, enrichment, true),
+  };
+}
+
+export function enrichCodexModelsWithCapabilities(
+  models: ReadonlyArray<ServerProviderModel>,
+  metadataByModel: ReadonlyMap<string, SparkyRemoteModel>,
+): ReadonlyArray<ServerProviderModel> {
+  return models.map((model) =>
+    mergeCodexModelCapabilities(model, metadataByModel.get(codexModelId(model.slug).toLowerCase())),
+  );
+}
+
+function codexModelFromRemote(
+  remote: SparkyRemoteModel,
+  authoritativeMetadata?: SparkyRemoteModel,
+): ServerProviderModel {
+  const modelId = remote.id.trim();
+  return {
+    slug: modelId,
+    name: remote.name?.trim() || modelId,
+    isCustom: false,
+    // The local cache is only a model-name fallback. Capabilities must come
+    // from the live app-server response or the live metadata registry.
+    capabilities: authoritativeMetadata
+      ? modelCapabilitiesForRemoteModel("openai-codex", authoritativeMetadata, modelId)
+      : createModelCapabilities({ optionDescriptors: [] }),
+  };
+}
+
+export function mergeCodexModelSources(
+  liveModels: ReadonlyArray<ServerProviderModel>,
+  cachedModels: ReadonlyArray<SparkyRemoteModel>,
+  metadataByModel: ReadonlyMap<string, SparkyRemoteModel> = new Map(),
+): ReadonlyArray<ServerProviderModel> {
+  // Apply the optional live capability registry before cache fallback. Native
+  // Codex capabilities remain authoritative; this only fills models where
+  // app-server omitted capabilities. It also prevents stale cache entries
+  // (for example GPT-5.6's old `ultra` level) from being merged first.
+  const merged = [...enrichCodexModelsWithCapabilities(liveModels, metadataByModel)];
+  const indexes = new Map(merged.map((model, index) => [model.slug.toLowerCase(), index]));
+  for (const cached of cachedModels) {
+    const key = cached.id.toLowerCase();
+    const existingIndex = indexes.get(key);
+    if (existingIndex === undefined) {
+      indexes.set(key, merged.length);
+      const metadata = metadataByModel.get(key);
+      const metadataRemote = metadata
+        ? {
+            ...metadata,
+            id: cached.id,
+            ...(cached.name ? { name: cached.name } : {}),
+          }
+        : undefined;
+      merged.push(codexModelFromRemote(cached, metadataRemote));
+      continue;
+    }
+    // A local cache entry is only a fallback for model discovery. Never let
+    // its stale capabilities overwrite a live model or the live metadata
+    // registry; this is what previously reintroduced GPT-5.6's `ultra`.
+    continue;
+  }
+  return merged;
 }
 
 const toDisplayName = (model: CodexSchema.V2ModelListResponse__Model): string => {
@@ -384,26 +489,48 @@ const probeCodexAppServerProvider = Effect.fn("probeCodexAppServerProvider")(fun
     return {
       account: accountResponse,
       version,
-      models: appendCustomCodexModels([], input.customModels ?? []),
+      models: enrichCodexModelsWithCapabilities(
+        appendCustomCodexModels([], input.customModels ?? []),
+        yield* Effect.tryPromise({
+          try: () => loadModelsDevModelMap("openai-codex"),
+          catch: () => new Map<string, SparkyRemoteModel>(),
+        }).pipe(Effect.orElseSucceed(() => new Map<string, SparkyRemoteModel>())),
+      ),
       skills: [],
     } satisfies CodexAppServerProviderSnapshot;
   }
 
-  const [skillsResponse, models] = yield* Effect.all(
+  const [skillsResponse, liveModels, modelsDevMetadata] = yield* Effect.all(
     [
       client.request("skills/list", {
         cwds: [input.cwd],
       }),
       requestAllCodexModels(client),
+      Effect.tryPromise({
+        try: () => loadModelsDevModelMap("openai-codex"),
+        catch: () => new Map<string, SparkyRemoteModel>(),
+      }).pipe(Effect.orElseSucceed(() => new Map<string, SparkyRemoteModel>())),
     ],
     { concurrency: "unbounded" },
+  );
+
+  const models = enrichCodexModelsWithCapabilities(
+    appendCustomCodexModels(
+      mergeCodexModelSources(
+        liveModels,
+        loadCodexModelsCache(environment, resolvedHomePath),
+        modelsDevMetadata,
+      ),
+      input.customModels ?? [],
+    ),
+    modelsDevMetadata,
   );
 
   return {
     account: accountResponse,
     version,
     models: applyPreferredCodexDefaultModel(
-      appendCustomCodexModels(models, input.customModels ?? []),
+      models,
     ),
     skills: parseCodexSkillsListResponse(skillsResponse, input.cwd),
   } satisfies CodexAppServerProviderSnapshot;

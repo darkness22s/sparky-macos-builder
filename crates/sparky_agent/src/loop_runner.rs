@@ -8,7 +8,7 @@ use sparky_config::{max_output_tokens_for_model, DEFAULT_MAX_TURNS};
 use sparky_extensions::{EventBus, SparkyEvent};
 use sparky_prompt::PromptBuilder;
 use sparky_session::SessionManager;
-use sparky_tools::{ToolExecutionMode, ToolRegistry};
+use sparky_tools::{is_plan_safe_tool, ToolExecutionMode, ToolRegistry};
 use std::collections::HashMap;
 use std::sync::Arc;
 
@@ -36,6 +36,8 @@ pub enum InteractionMode {
     Default,
     Plan,
 }
+
+const PLAN_MODE_SYSTEM_PROMPT: &str = "You are in Plan mode. Produce a decision-complete implementation plan, not an implementation. You may inspect the workspace, search files, inspect read-only browser/context sources, and use the ask tool to ask the user questions with multiple answer choices. Do not write, edit, delete, move, rename, copy, install, deploy, commit, send, click, type, run commands, execute code, or otherwise mutate the workspace or external systems. Do not claim that any change was made. When enough information is gathered, return exactly one <proposed_plan> block containing the plan in Markdown and stop so the user can switch to Build mode. The next Build-mode turn will receive the normal system prompt and the full tool set again.";
 
 pub struct ToolApprovalRequest {
     pub request_id: String,
@@ -525,11 +527,14 @@ impl AgentLoop {
     where
         F: FnMut(&AssistantMessageEvent),
     {
-        let tools_schemas = self.tool_registry.get_schemas();
+        let in_plan_mode = matches!(self.options.interaction_mode, InteractionMode::Plan);
+        let tools_schemas = if in_plan_mode {
+            self.tool_registry.get_plan_schemas()
+        } else {
+            self.tool_registry.get_schemas()
+        };
 
-        let plan_prompt = matches!(self.options.interaction_mode, InteractionMode::Plan).then_some(
-            "You are in Plan mode. Inspect and reason about the task, but do not modify files or run commands. Use the ask tool when important choices or missing information should be presented to the user. End with a concrete implementation plan and wait for the user's direction.",
-        );
+        let plan_prompt = in_plan_mode.then_some(PLAN_MODE_SYSTEM_PROMPT);
         let append_prompt = [self.options.append_system_prompt.as_deref(), plan_prompt]
             .into_iter()
             .flatten()
@@ -890,10 +895,18 @@ impl AgentLoop {
         if !matches!(self.options.interaction_mode, InteractionMode::Plan) {
             return true;
         }
-        matches!(tool_name, "read" | "ls" | "grep" | "find" | "ask")
+        self.tool_registry
+            .get(tool_name)
+            .map(|tool| is_plan_safe_tool(tool.name(), tool.description()))
+            .unwrap_or(false)
     }
 
     fn tool_requires_approval(&self, tool_name: &str) -> bool {
+        if matches!(self.options.interaction_mode, InteractionMode::Plan)
+            && self.tool_allowed_in_mode(tool_name)
+        {
+            return false;
+        }
         match self.options.runtime_mode {
             RuntimeMode::FullAccess => false,
             RuntimeMode::ApprovalRequired => {

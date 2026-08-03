@@ -12,6 +12,7 @@ import {
   RuntimeItemId,
   RuntimeRequestId,
   ThreadId,
+  type ModelCapabilities,
   type ProviderInteractionMode,
   type ProviderUserInputAnswers,
   type RuntimeMode,
@@ -48,6 +49,9 @@ export interface SparkyAdapterOptions {
   readonly binaryPath: string;
   readonly environment: NodeJS.ProcessEnv;
   readonly getCustomInstructions?: (() => Effect.Effect<string>) | undefined;
+  readonly getModelCapabilities?: (
+    model: string,
+  ) => Effect.Effect<ModelCapabilities | null>;
 }
 
 export interface SparkyProcessResult {
@@ -99,6 +103,27 @@ export interface SparkyAssistantSegmentCallbacks {
   readonly onStarted: (segmentId: string) => void;
   readonly onDelta: (segmentId: string, delta: string) => void;
   readonly onCompleted: (segmentId: string, text: string) => void;
+}
+
+export function extractSparkyProposedPlanMarkdown(text: string): string | undefined {
+  const match = /<proposed_plan>\s*([\s\S]*?)\s*<\/proposed_plan>/iu.exec(text);
+  const markdown = match?.[1]?.trim();
+  return markdown && markdown.length > 0 ? markdown : undefined;
+}
+
+/** Resolve persisted selections against the current provider capability list. */
+export function resolveSparkyModelOptionValue(
+  capabilities: ModelCapabilities | null | undefined,
+  optionId: string,
+  rawValue: string | undefined,
+): string | undefined {
+  if (!capabilities) return rawValue;
+  const descriptor = capabilities.optionDescriptors?.find((candidate) => candidate.id === optionId);
+  if (!descriptor || descriptor.type !== "select") return undefined;
+  if (rawValue && descriptor.options.some((option) => option.id === rawValue)) {
+    return rawValue;
+  }
+  return descriptor.currentValue ?? descriptor.options.find((option) => option.isDefault)?.id;
 }
 
 // After this many turns, compaction fires - clears the Sparky session cursor
@@ -348,13 +373,6 @@ function parseModelSelection(model: string | undefined): {
     };
   }
   return { provider, model: modelId };
-}
-
-function contextWindowTokensForModel(model: string): number {
-  const normalized = model.toLowerCase();
-  if (normalized.includes("gemini-1.5-pro")) return 1_048_576;
-  if (normalized.includes("claude-3-5-sonnet")) return 200_000;
-  return 128_000;
 }
 
 const SPARKY_SESSION_ID_PATTERN =
@@ -637,6 +655,7 @@ export const makeSparkyAdapter = (options: SparkyAdapterOptions) =>
       prompt: string,
       model: string,
       reasoningEffort: string | undefined,
+      contextWindowTokens: number | undefined,
       runtimeMode: RuntimeMode,
       interactionMode: ProviderInteractionMode,
     ) => {
@@ -684,6 +703,18 @@ export const makeSparkyAdapter = (options: SparkyAdapterOptions) =>
                 },
               }),
             );
+            if (interactionMode === "plan") {
+              const planMarkdown = extractSparkyProposedPlanMarkdown(text);
+              if (planMarkdown) {
+                Effect.runSync(
+                  publish({
+                    type: "turn.proposed.completed",
+                    ...stamp(threadId, turnId),
+                    payload: { planMarkdown },
+                  }),
+                );
+              }
+            }
           },
         });
 
@@ -738,7 +769,9 @@ export const makeSparkyAdapter = (options: SparkyAdapterOptions) =>
                         0,
                         Math.round(usage.cumulativeTotalTokens),
                       ),
-                      maxTokens: contextWindowTokensForModel(model),
+                      ...(contextWindowTokens !== undefined
+                        ? { maxTokens: Math.max(0, Math.round(contextWindowTokens)) }
+                        : {}),
                       inputTokens: Math.max(0, Math.round(usage.promptTokens)),
                       outputTokens: Math.max(0, Math.round(usage.completionTokens)),
                       lastUsedTokens: Math.max(0, Math.round(usage.totalTokens)),
@@ -1032,9 +1065,28 @@ export const makeSparkyAdapter = (options: SparkyAdapterOptions) =>
             });
           }
           const model = input.modelSelection?.model ?? state.session.model ?? "GPT-5.6 Sol";
-          const reasoningEffort = input.modelSelection
-            ? getModelSelectionStringOptionValue(input.modelSelection, "reasoningEffort")
+          const modelCapabilities = options.getModelCapabilities
+            ? yield* options.getModelCapabilities(model)
             : undefined;
+          const reasoningEffort = resolveSparkyModelOptionValue(
+            modelCapabilities,
+            "reasoningEffort",
+            input.modelSelection
+              ? getModelSelectionStringOptionValue(input.modelSelection, "reasoningEffort")
+              : undefined,
+          );
+          const contextWindowValue = resolveSparkyModelOptionValue(
+            modelCapabilities,
+            "contextWindow",
+            input.modelSelection
+              ? getModelSelectionStringOptionValue(input.modelSelection, "contextWindow")
+              : undefined,
+          );
+          const parsedContextWindow = contextWindowValue ? Number(contextWindowValue) : NaN;
+          const contextWindowTokens =
+            Number.isFinite(parsedContextWindow) && parsedContextWindow > 0
+              ? parsedContextWindow
+              : undefined;
           // Check if context compaction is needed
           state.turnCount += 1;
           if (state.turnCount >= COMPACTION_TURN_THRESHOLD && state.session.resumeCursor) {
@@ -1073,6 +1125,7 @@ export const makeSparkyAdapter = (options: SparkyAdapterOptions) =>
             prompt,
             model,
             reasoningEffort,
+            contextWindowTokens,
             state.session.runtimeMode,
             input.interactionMode ?? "default",
           ).pipe(

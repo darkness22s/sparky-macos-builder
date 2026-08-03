@@ -1996,7 +1996,7 @@ dependencies = [
 
 [[package]]
 name = "sparky_agent"
-version = "1.0.3"
+version = "1.0.4"
 dependencies = [
  "anyhow",
  "async-trait",
@@ -2017,7 +2017,7 @@ dependencies = [
 
 [[package]]
 name = "sparky_ai"
-version = "1.0.3"
+version = "1.0.4"
 dependencies = [
  "anyhow",
  "async-trait",
@@ -2040,7 +2040,7 @@ dependencies = [
 
 [[package]]
 name = "sparky_cli"
-version = "1.0.3"
+version = "1.0.4"
 dependencies = [
  "anyhow",
  "async-trait",
@@ -2065,7 +2065,7 @@ dependencies = [
 
 [[package]]
 name = "sparky_compaction"
-version = "1.0.3"
+version = "1.0.4"
 dependencies = [
  "anyhow",
  "async-trait",
@@ -2084,11 +2084,11 @@ dependencies = [
 
 [[package]]
 name = "sparky_config"
-version = "1.0.3"
+version = "1.0.4"
 
 [[package]]
 name = "sparky_extensions"
-version = "1.0.3"
+version = "1.0.4"
 dependencies = [
  "anyhow",
  "async-trait",
@@ -2106,7 +2106,7 @@ dependencies = [
 
 [[package]]
 name = "sparky_prompt"
-version = "1.0.3"
+version = "1.0.4"
 dependencies = [
  "anyhow",
  "ignore",
@@ -2121,7 +2121,7 @@ dependencies = [
 
 [[package]]
 name = "sparky_session"
-version = "1.0.3"
+version = "1.0.4"
 dependencies = [
  "anyhow",
  "chrono",
@@ -2137,7 +2137,7 @@ dependencies = [
 
 [[package]]
 name = "sparky_tools"
-version = "1.0.3"
+version = "1.0.4"
 dependencies = [
  "anyhow",
  "async-trait",
