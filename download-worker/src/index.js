@@ -108,6 +108,47 @@ function redirect(url) {
   return new Response(null, { status: 302, headers: { ...publicHeaders(), Location: url } });
 }
 
+async function fetchInstallerAsset(request, file) {
+  const upstreamHeaders = new Headers();
+  for (const name of ["Range", "If-Range", "If-None-Match", "If-Modified-Since"]) {
+    const value = request.headers.get(name);
+    if (value) upstreamHeaders.set(name, value);
+  }
+  let upstream;
+  let assetUrl = file.url;
+  for (let attempt = 0; attempt < 3; attempt += 1) {
+    upstream = await fetch(assetUrl, {
+      method: request.method,
+      headers: upstreamHeaders,
+      redirect: "manual",
+    });
+    if (upstream.status < 300 || upstream.status >= 400) break;
+    const location = upstream.headers.get("Location");
+    if (!location) break;
+    const nextUrl = new URL(location, assetUrl);
+    if (nextUrl.protocol !== "https:") throw new Error("GitHub installer redirect was not HTTPS.");
+    assetUrl = nextUrl.toString();
+  }
+  if (!upstream) throw new Error("GitHub installer request did not return a response.");
+  if (!upstream.ok) throw new Error(`GitHub installer request failed with HTTP ${upstream.status}.`);
+  return upstream;
+}
+
+async function downloadInstaller(request, file) {
+  const upstream = await fetchInstallerAsset(request, file);
+
+  const responseHeaders = new Headers(publicHeaders());
+  for (const name of ["Content-Type", "Content-Length", "Content-Range", "ETag", "Last-Modified", "Accept-Ranges"]) {
+    const value = upstream.headers.get(name);
+    if (value) responseHeaders.set(name, value);
+  }
+  if (!responseHeaders.has("Content-Type")) responseHeaders.set("Content-Type", file.contentType || "application/octet-stream");
+  if (!request.headers.has("Range") && !responseHeaders.has("Content-Length")) responseHeaders.set("Content-Length", String(file.size));
+  responseHeaders.set("Content-Disposition", `attachment; filename="${file.name}"`);
+  responseHeaders.set("X-Content-Type-Options", "nosniff");
+  return new Response(request.method === "HEAD" ? null : upstream.body, { status: upstream.status, headers: responseHeaders });
+}
+
 async function handleRequest(request, env) {
   const url = new URL(request.url);
   const path = url.pathname.replace(/\/+$/u, "") || "/";
@@ -130,7 +171,7 @@ async function handleRequest(request, env) {
   if (path !== "/get" && path !== "/") return errorResponse("Not found.", 404);
   const platform = requestedPlatform(request, url);
   const installer = findInstaller(release, platform);
-  return installer ? redirect(installer.url) : errorResponse(`The published release does not contain a ${platform} installer.`, 404);
+  return installer ? downloadInstaller(request, installer) : errorResponse(`The published release does not contain a ${platform} installer.`, 404);
 }
 
 export { handleRequest, loadManifest, publicManifest, requestedPlatform, updateRequest, validateManifest };

@@ -18,18 +18,21 @@ const manifest = {
 };
 
 const originalFetch = globalThis.fetch;
-globalThis.fetch = async () => new Response(JSON.stringify(manifest), { status: 200, headers: { "content-type": "application/json" } });
+globalThis.fetch = async (input) => String(input).includes("sparky-release-manifest")
+  ? new Response(JSON.stringify(manifest), { status: 200, headers: { "content-type": "application/json" } })
+  : new Response("installer-bytes", { status: 200, headers: { "content-type": "application/octet-stream", "content-length": "14", "accept-ranges": "bytes" } });
 after(() => { globalThis.fetch = originalFetch; });
 
-test("public downloads redirect to the GitHub release assets", async () => {
+test("public downloads stream the GitHub release asset as an attachment", async () => {
   const windows = await handleRequest(new Request("https://sparky.llc/get?platform=windows"), env);
-  assert.equal(windows.status, 302);
-  assert.equal(windows.headers.get("location"), manifest.files[0].url);
+  assert.equal(windows.status, 200);
+  assert.equal(windows.headers.get("location"), null);
+  assert.equal(windows.headers.get("content-disposition"), 'attachment; filename="Sparky-x64.exe"');
 
   const arm = await handleRequest(new Request("https://sparky.llc/get?platform=macos"), env);
-  assert.equal(arm.headers.get("location"), manifest.files[2].url);
+  assert.equal(arm.headers.get("content-disposition"), 'attachment; filename="Sparky-arm64.dmg"');
   const intel = await handleRequest(new Request("https://sparky.llc/get?platform=macosintel"), env);
-  assert.equal(intel.headers.get("location"), manifest.files[4].url);
+  assert.equal(intel.headers.get("content-disposition"), 'attachment; filename="Sparky-x64.dmg"');
 });
 
 test("unsupported systems default to Windows and macOS resolves to Apple Silicon", () => {
