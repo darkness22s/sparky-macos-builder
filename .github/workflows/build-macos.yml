@@ -16,7 +16,7 @@ jobs:
     steps:
       - name: Create draft GitHub release
         run: |
-          gh release view "${GITHUB_REF_NAME}" >/dev/null 2>&1 || gh release create "${GITHUB_REF_NAME}" --draft --title "Sparky ${GITHUB_REF_NAME#v}" --notes "Sparky ${GITHUB_REF_NAME#v} desktop installers"
+          gh release view "${GITHUB_REF_NAME}" --repo "${GITHUB_REPOSITORY}" >/dev/null 2>&1 || gh release create "${GITHUB_REF_NAME}" --repo "${GITHUB_REPOSITORY}" --draft --title "Sparky ${GITHUB_REF_NAME#v}" --notes "Sparky ${GITHUB_REF_NAME#v} desktop installers"
         env:
           GH_TOKEN: ${{ github.token }}
 
@@ -74,10 +74,10 @@ jobs:
       - name: Upload DMG to release
         if: startsWith(github.ref, 'refs/tags/v')
         run: |
-          gh release upload "${GITHUB_REF_NAME}" release/Sparky-x64.dmg --clobber
-          gh release upload "${GITHUB_REF_NAME}" release/Sparky-x64.dmg.blockmap --clobber
-          gh release upload "${GITHUB_REF_NAME}" release/Sparky-x64.zip --clobber
-          gh release upload "${GITHUB_REF_NAME}" release/latest-mac.yml --clobber
+          gh release upload "${GITHUB_REF_NAME}" release/Sparky-x64.dmg --repo "${GITHUB_REPOSITORY}" --clobber
+          gh release upload "${GITHUB_REF_NAME}" release/Sparky-x64.dmg.blockmap --repo "${GITHUB_REPOSITORY}" --clobber
+          gh release upload "${GITHUB_REF_NAME}" release/Sparky-x64.zip --repo "${GITHUB_REPOSITORY}" --clobber
+          gh release upload "${GITHUB_REF_NAME}" release/latest-mac.yml --repo "${GITHUB_REPOSITORY}" --clobber
         env:
           GH_TOKEN: ${{ github.token }}
 
@@ -85,10 +85,10 @@ jobs:
         if: github.event_name == 'workflow_dispatch'
         run: |
           RELEASE_TAG="preview-${GITHUB_RUN_ID}-x64"
-          gh release create "$RELEASE_TAG" release/Sparky-x64.dmg --title "Sparky macOS x64 (preview)" --notes "Preview build from workflow #${GITHUB_RUN_ID}" --prerelease || true
-          gh release upload "$RELEASE_TAG" release/Sparky-x64.dmg --clobber || true
-          gh release upload "$RELEASE_TAG" release/Sparky-x64.dmg.blockmap --clobber || true
-          gh release upload "$RELEASE_TAG" release/Sparky-x64.zip --clobber || true
+          gh release create "$RELEASE_TAG" release/Sparky-x64.dmg --repo "${GITHUB_REPOSITORY}" --title "Sparky macOS x64 (preview)" --notes "Preview build from workflow #${GITHUB_RUN_ID}" --prerelease || true
+          gh release upload "$RELEASE_TAG" release/Sparky-x64.dmg --repo "${GITHUB_REPOSITORY}" --clobber || true
+          gh release upload "$RELEASE_TAG" release/Sparky-x64.dmg.blockmap --repo "${GITHUB_REPOSITORY}" --clobber || true
+          gh release upload "$RELEASE_TAG" release/Sparky-x64.zip --repo "${GITHUB_REPOSITORY}" --clobber || true
         env:
           GH_TOKEN: ${{ github.token }}
 
@@ -146,10 +146,10 @@ jobs:
       - name: Upload DMG to release
         if: startsWith(github.ref, 'refs/tags/v')
         run: |
-          gh release upload "${GITHUB_REF_NAME}" release/Sparky-arm64.dmg --clobber
-          gh release upload "${GITHUB_REF_NAME}" release/Sparky-arm64.dmg.blockmap --clobber
-          gh release upload "${GITHUB_REF_NAME}" release/Sparky-arm64.zip --clobber
-          gh release upload "${GITHUB_REF_NAME}" release/latest-mac.yml --clobber
+          gh release upload "${GITHUB_REF_NAME}" release/Sparky-arm64.dmg --repo "${GITHUB_REPOSITORY}" --clobber
+          gh release upload "${GITHUB_REF_NAME}" release/Sparky-arm64.dmg.blockmap --repo "${GITHUB_REPOSITORY}" --clobber
+          gh release upload "${GITHUB_REF_NAME}" release/Sparky-arm64.zip --repo "${GITHUB_REPOSITORY}" --clobber
+          gh release upload "${GITHUB_REF_NAME}" release/latest-mac.yml --repo "${GITHUB_REPOSITORY}" --clobber
         env:
           GH_TOKEN: ${{ github.token }}
 
@@ -157,10 +157,10 @@ jobs:
         if: github.event_name == 'workflow_dispatch'
         run: |
           RELEASE_TAG="preview-${GITHUB_RUN_ID}-arm64"
-          gh release create "$RELEASE_TAG" release/Sparky-arm64.dmg --title "Sparky macOS arm64 (preview)" --notes "Preview build from workflow #${GITHUB_RUN_ID}" --prerelease || true
-          gh release upload "$RELEASE_TAG" release/Sparky-arm64.dmg --clobber || true
-          gh release upload "$RELEASE_TAG" release/Sparky-arm64.dmg.blockmap --clobber || true
-          gh release upload "$RELEASE_TAG" release/Sparky-arm64.zip --clobber || true
+          gh release create "$RELEASE_TAG" release/Sparky-arm64.dmg --repo "${GITHUB_REPOSITORY}" --title "Sparky macOS arm64 (preview)" --notes "Preview build from workflow #${GITHUB_RUN_ID}" --prerelease || true
+          gh release upload "$RELEASE_TAG" release/Sparky-arm64.dmg --repo "${GITHUB_REPOSITORY}" --clobber || true
+          gh release upload "$RELEASE_TAG" release/Sparky-arm64.dmg.blockmap --repo "${GITHUB_REPOSITORY}" --clobber || true
+          gh release upload "$RELEASE_TAG" release/Sparky-arm64.zip --repo "${GITHUB_REPOSITORY}" --clobber || true
         env:
           GH_TOKEN: ${{ github.token }}
 
@@ -212,9 +212,9 @@ jobs:
         if: startsWith(github.ref, 'refs/tags/v')
         shell: pwsh
         run: |
-          gh release upload "$env:GITHUB_REF_NAME" release/Sparky-x64.exe --clobber
-          gh release upload "$env:GITHUB_REF_NAME" release/Sparky-x64.exe.blockmap --clobber
-          gh release upload "$env:GITHUB_REF_NAME" release/latest.yml --clobber
+          gh release upload "$env:GITHUB_REF_NAME" release/Sparky-x64.exe --repo "$env:GITHUB_REPOSITORY" --clobber
+          gh release upload "$env:GITHUB_REF_NAME" release/Sparky-x64.exe.blockmap --repo "$env:GITHUB_REPOSITORY" --clobber
+          gh release upload "$env:GITHUB_REF_NAME" release/latest.yml --repo "$env:GITHUB_REPOSITORY" --clobber
         env:
           GH_TOKEN: ${{ github.token }}
 
@@ -223,7 +223,7 @@ jobs:
         shell: pwsh
         run: |
           $RELEASE_TAG = "preview-${env:GITHUB_RUN_ID}-win"
-          gh release create "$RELEASE_TAG" release/Sparky-x64.exe --title "Sparky Windows (preview)" --notes "Preview build from workflow #${env:GITHUB_RUN_ID}" --prerelease
+          gh release create "$RELEASE_TAG" release/Sparky-x64.exe --repo "$env:GITHUB_REPOSITORY" --title "Sparky Windows (preview)" --notes "Preview build from workflow #${env:GITHUB_RUN_ID}" --prerelease
         env:
           GH_TOKEN: ${{ github.token }}
 
@@ -234,6 +234,6 @@ jobs:
     steps:
       - name: Finalize release
         run: |
-          gh release edit "${GITHUB_REF_NAME}" --draft=false --latest
+          gh release edit "${GITHUB_REF_NAME}" --repo "${GITHUB_REPOSITORY}" --draft=false --latest
         env:
           GH_TOKEN: ${{ github.token }}
