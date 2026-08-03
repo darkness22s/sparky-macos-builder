@@ -9,17 +9,3 @@ head_sampling_rate = 1
 
 [vars]
 GITHUB_RELEASE_MANIFEST_URL = "https://github.com/darkness22s/sparky-macos-builder/releases/latest/download/sparky-release-manifest.json"
-AWS_RELEASE_BASE_URL = "https://sparky-downloads-494452560242.s3.us-east-1.amazonaws.com/releases/1.0.3"
-AWS_RELEASE_MANIFEST_URL = "https://sparky-downloads-494452560242.s3.us-east-1.amazonaws.com/releases/latest.json"
-AWS_WINDOWS_BASE_URL = "https://sparky-downloads-494452560242.s3.us-east-1.amazonaws.com/releases/1.0.3/windows"
-AWS_MAC_ARM64_BASE_URL = "https://sparky-downloads-494452560242.s3.us-east-1.amazonaws.com/releases/1.0.3/macos/arm64"
-AWS_MAC_X64_BASE_URL = "https://sparky-downloads-494452560242.s3.us-east-1.amazonaws.com/releases/1.0.3/macos/x64"
-RELEASE_VERSION = "1.0.3"
-RELEASE_PUBLISHED_AT = "2026-08-02T16:49:43.0684731Z"
-RELEASE_CHANGELOG = "Restored reasoning effort and context controls, wired supervised access modes into the Rust harness, added Plan mode with multi-choice ask, and fixed default shortcut conflicts."
-RELEASE_WINDOWS_SIZE = "342436106"
-RELEASE_WINDOWS_SHA256 = "f7deb60803bc66691ba732be7818eefc9b9334771c8700afae27c3c4ad5de673"
-RELEASE_MAC_ARM64_SIZE = "236821914"
-RELEASE_MAC_ARM64_SHA256 = "61618dd87cdb249478c257f5fc542541524c044fa41ebfd990c1e791586f6de0"
-RELEASE_MAC_X64_SIZE = "247513003"
-RELEASE_MAC_X64_SHA256 = "61d005e2a6b0841b708defc3420c7c7aa90c7516040d0d0c97a611d73756fb86"
