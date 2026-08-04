@@ -58,6 +58,9 @@ impl LlmProvider for AnthropicProvider {
         if !options.tools.is_empty() {
             body["tools"] = json!(anthropic_tools(&options.tools));
         }
+        if let Some(effort) = options.reasoning_effort.as_deref() {
+            body["output_config"] = json!({ "effort": effort });
+        }
 
         let resp = send_with_retry("anthropic", || async {
             self.client
@@ -138,6 +141,9 @@ impl LlmProvider for AnthropicProvider {
         }
         if !options.tools.is_empty() {
             body["tools"] = json!(anthropic_tools(&options.tools));
+        }
+        if let Some(effort) = options.reasoning_effort.as_deref() {
+            body["output_config"] = json!({ "effort": effort });
         }
 
         let resp = send_with_retry("anthropic", || async {

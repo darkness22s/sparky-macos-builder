@@ -74,6 +74,9 @@ impl LlmProvider for OpenAiProvider {
         if let Some(max) = options.max_tokens {
             body["max_tokens"] = json!(max);
         }
+        if let Some(effort) = options.reasoning_effort.as_deref() {
+            body["reasoning_effort"] = json!(effort);
+        }
 
         if !options.tools.is_empty() {
             body["tools"] = json!(openai_tools(&options.tools));
@@ -146,6 +149,9 @@ impl LlmProvider for OpenAiProvider {
         }
         if let Some(max) = options.max_tokens {
             body["max_tokens"] = json!(max);
+        }
+        if let Some(effort) = options.reasoning_effort.as_deref() {
+            body["reasoning_effort"] = json!(effort);
         }
 
         if !options.tools.is_empty() {

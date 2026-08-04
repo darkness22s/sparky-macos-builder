@@ -15,6 +15,7 @@ type ProviderDefinition = {
     apiKey: string,
     fetchImplementation: FetchImplementation,
     environment: NodeJS.ProcessEnv,
+    modelsDev?: ModelsDevCatalog,
   ) => Promise<ReadonlyArray<RemoteModel>>;
 };
 
@@ -56,6 +57,7 @@ type RemoteContextWindow = {
 export type RemoteModel = {
   readonly id: string;
   readonly name?: string | undefined;
+  readonly reasoningSupported?: boolean | undefined;
   readonly reasoningEfforts?: ReadonlyArray<RemoteReasoningEffort>;
   readonly defaultReasoningEffort?: string | undefined;
   readonly contextWindows?: ReadonlyArray<RemoteContextWindow>;
@@ -67,6 +69,10 @@ export type SparkyModelDiscovery = {
   readonly configuredProviderCount: number;
   readonly errors: ReadonlyArray<string>;
 };
+
+type ModelsDevCatalog = Readonly<
+  Record<string, Readonly<Record<string, Record<string, unknown>>>>
+>;
 
 const REQUEST_TIMEOUT_MS = 12_000;
 
@@ -95,12 +101,47 @@ function humanizeModelId(modelId: string): string {
 }
 
 function parseReasoningEfforts(value: unknown): ReadonlyArray<RemoteReasoningEffort> {
-  const entries = Array.isArray(value)
-    ? value
-    : isRecord(value)
-      ? (value.levels ?? value.options ?? value.values)
-      : undefined;
-  if (!Array.isArray(entries)) return [];
+  if (Array.isArray(value)) {
+    const typedEntries = value.filter(
+      (entry) => !isRecord(entry) || entry.type === undefined || entry.type === "effort",
+    );
+    return parseReasoningEffortEntries(
+      typedEntries.flatMap((entry) =>
+        isRecord(entry) && Array.isArray(entry.values) ? entry.values : [entry],
+      ),
+    );
+  }
+  if (!isRecord(value)) return [];
+
+  const options = value.reasoning_options ?? value.reasoningOptions;
+  if (options !== undefined) return parseReasoningEfforts(options);
+  if (value.type === "effort" && Array.isArray(value.values)) {
+    return parseReasoningEffortEntries(value.values);
+  }
+
+  const entries =
+    value.levels ??
+    value.options ??
+    value.values ??
+    value.efforts ??
+    value.supportedEfforts ??
+    value.supported_efforts;
+  if (Array.isArray(entries)) return parseReasoningEffortEntries(entries);
+
+  const namedLevels = ["none", "minimal", "low", "medium", "high", "xhigh", "max"];
+  return parseReasoningEffortEntries(
+    namedLevels.flatMap((id) => {
+      const capability = value[id];
+      return isRecord(capability) && capability.supported === true
+        ? [{ id }]
+        : capability === true
+          ? [{ id }]
+          : [];
+    }),
+  );
+}
+
+function parseReasoningEffortEntries(entries: ReadonlyArray<unknown>): ReadonlyArray<RemoteReasoningEffort> {
   const seen = new Set<string>();
   return entries.flatMap((entry) => {
     if (typeof entry === "string") {
@@ -184,43 +225,55 @@ function parseContextWindows(value: Record<string, unknown>): {
   readonly defaultContextWindowTokens?: number;
 } {
   const entries: unknown[] = [];
-  for (const key of [
-    "contextWindows",
-    "context_windows",
-    "supportedContextWindows",
-    "supported_context_windows",
-  ]) {
-    const candidate = value[key];
-    if (Array.isArray(candidate)) entries.push(...candidate);
-    else if (candidate !== undefined) entries.push(candidate);
-  }
+  const sources = [
+    value,
+    ...(isRecord(value.capabilities) ? [value.capabilities] : []),
+    ...(isRecord(value.capabilities) && isRecord(value.capabilities.context)
+      ? [value.capabilities.context]
+      : []),
+    ...(isRecord(value.limits) ? [value.limits] : []),
+    ...(isRecord(value.limit) ? [value.limit] : []),
+    ...(isRecord(value.metadata) ? [value.metadata] : []),
+  ];
+  for (const source of sources) {
+    for (const key of [
+      "contextWindows",
+      "context_windows",
+      "supportedContextWindows",
+      "supported_context_windows",
+    ]) {
+      const candidate = source[key];
+      if (Array.isArray(candidate)) entries.push(...candidate);
+      else if (candidate !== undefined) entries.push(candidate);
+    }
 
-  for (const key of [
-    "contextWindow",
-    "context_window",
-    "contextLength",
-    "context_length",
-    "contextLengthTokens",
-    "context_length_tokens",
-    "contextWindowSize",
-    "context_window_size",
-    "maxInputTokens",
-    "max_input_tokens",
-    "maxContextTokens",
-    "max_context_tokens",
-    "maxContextLength",
-    "max_context_length",
-    "maxInputLength",
-    "max_input_length",
-    "inputTokenLimit",
-    "input_token_limit",
-  ]) {
-    if (value[key] !== undefined) entries.push(value[key]);
-  }
+    for (const key of [
+      "contextWindow",
+      "context_window",
+      "contextLength",
+      "context_length",
+      "contextLengthTokens",
+      "context_length_tokens",
+      "contextWindowSize",
+      "context_window_size",
+      "maxInputTokens",
+      "max_input_tokens",
+      "maxContextTokens",
+      "max_context_tokens",
+      "maxContextLength",
+      "max_context_length",
+      "maxInputLength",
+      "max_input_length",
+      "inputTokenLimit",
+      "input_token_limit",
+    ]) {
+      if (source[key] !== undefined) entries.push(source[key]);
+    }
 
-  for (const key of ["limit", "limits"]) {
-    const limits = value[key];
-    if (isRecord(limits) && limits.context !== undefined) entries.push(limits.context);
+    for (const key of ["limit", "limits"]) {
+      const limits = source[key];
+      if (isRecord(limits) && limits.context !== undefined) entries.push(limits.context);
+    }
   }
 
   const seen = new Set<number>();
@@ -231,13 +284,15 @@ function parseContextWindows(value: Record<string, unknown>): {
     return [parsed];
   });
 
-  const defaultContextWindowTokens = [
-    "defaultContextWindow",
-    "default_context_window",
-    "defaultContextWindowTokens",
-    "default_context_window_tokens",
-  ]
-    .map((key) => contextWindowTokens(value[key]))
+  const defaultContextWindowTokens = sources
+    .flatMap((source) =>
+      [
+        "defaultContextWindow",
+        "default_context_window",
+        "defaultContextWindowTokens",
+        "default_context_window_tokens",
+      ].map((key) => contextWindowTokens(source[key])),
+    )
     .find((candidate): candidate is number => candidate !== undefined);
 
   return {
@@ -249,23 +304,96 @@ function parseContextWindows(value: Record<string, unknown>): {
 function remoteModelFromRecord(value: Record<string, unknown>): RemoteModel | undefined {
   const id = nonEmptyString(value.id) ?? nonEmptyString(value.model);
   if (!id) return undefined;
+  const capabilities = isRecord(value.capabilities) ? value.capabilities : undefined;
+  const reasoning =
+    (isRecord(value.reasoning) ? value.reasoning : undefined) ??
+    (isRecord(value.reasoning_capability) ? value.reasoning_capability : undefined) ??
+    (isRecord(value.reasoning_capabilities) ? value.reasoning_capabilities : undefined) ??
+    (isRecord(capabilities?.reasoning) ? capabilities.reasoning : undefined) ??
+    (isRecord(capabilities?.effort) ? capabilities.effort : undefined) ??
+    (isRecord(capabilities?.thinking) ? capabilities.thinking : undefined) ??
+    (value.reasoning === true || value.thinking === true ? { supported: true } : undefined) ??
+    (capabilities?.reasoning === true || capabilities?.thinking === true
+      ? { supported: true }
+      : undefined);
   const reasoningEfforts = parseReasoningEfforts(
     value.supportedReasoningEfforts ??
       value.supported_reasoning_efforts ??
       value.reasoningEfforts ??
       value.reasoning_efforts ??
-      (isRecord(value.reasoning) ? value.reasoning : undefined),
+      value.supportedEfforts ??
+      value.supported_efforts ??
+      value.reasoning_options ??
+      value.reasoningOptions ??
+      reasoning,
   );
+  const reasoningSupported = [
+    typeof value.reasoning === "boolean" ? value.reasoning : undefined,
+    typeof value.thinking === "boolean" ? value.thinking : undefined,
+    isRecord(reasoning) && typeof reasoning.supported === "boolean"
+      ? reasoning.supported
+      : undefined,
+    isRecord(capabilities?.effort) && typeof capabilities.effort.supported === "boolean"
+      ? capabilities.effort.supported
+      : undefined,
+    reasoningEfforts.length > 0 ? true : undefined,
+  ].find((candidate): candidate is boolean => candidate !== undefined);
   const defaultReasoningEffort =
-    nonEmptyString(value.defaultReasoningEffort) ?? nonEmptyString(value.default_reasoning_effort);
+    nonEmptyString(value.defaultReasoningEffort) ??
+    nonEmptyString(value.default_reasoning_effort) ??
+    nonEmptyString(isRecord(reasoning) ? reasoning.default : undefined) ??
+    nonEmptyString(isRecord(reasoning) ? reasoning.defaultEffort : undefined) ??
+    nonEmptyString(isRecord(reasoning) ? reasoning.default_effort : undefined);
   const { contextWindows, defaultContextWindowTokens } = parseContextWindows(value);
+  const rawName = nonEmptyString(value.name);
   return {
     id,
-    name: nonEmptyString(value.display_name) ?? nonEmptyString(value.displayName),
+    name:
+      nonEmptyString(value.display_name) ??
+      nonEmptyString(value.displayName) ??
+      (rawName?.startsWith("models/") ? undefined : rawName),
+    ...(reasoningSupported !== undefined ? { reasoningSupported } : {}),
     ...(reasoningEfforts.length > 0 ? { reasoningEfforts } : {}),
     ...(defaultReasoningEffort ? { defaultReasoningEffort } : {}),
     ...(contextWindows.length > 0 ? { contextWindows } : {}),
     ...(defaultContextWindowTokens ? { defaultContextWindowTokens } : {}),
+  };
+}
+
+function modelsDevModel(
+  modelsDev: ModelsDevCatalog | undefined,
+  provider: string,
+  modelId: string,
+): Record<string, unknown> | undefined {
+  return modelsDev?.[provider]?.[modelId];
+}
+
+function mergeRemoteModelMetadata(
+  model: RemoteModel,
+  fallback: Record<string, unknown> | undefined,
+): RemoteModel {
+  if (!fallback) return model;
+  const metadata = remoteModelFromRecord({ ...fallback, id: model.id });
+  if (!metadata) return model;
+  return {
+    ...model,
+    ...(model.name === undefined && metadata.name !== undefined ? { name: metadata.name } : {}),
+    ...(model.reasoningSupported === undefined && metadata.reasoningSupported !== undefined
+      ? { reasoningSupported: metadata.reasoningSupported }
+      : {}),
+    ...(model.reasoningEfforts === undefined && metadata.reasoningEfforts !== undefined
+      ? { reasoningEfforts: metadata.reasoningEfforts }
+      : {}),
+    ...(model.defaultReasoningEffort === undefined && metadata.defaultReasoningEffort !== undefined
+      ? { defaultReasoningEffort: metadata.defaultReasoningEffort }
+      : {}),
+    ...(model.contextWindows === undefined && metadata.contextWindows !== undefined
+      ? { contextWindows: metadata.contextWindows }
+      : {}),
+    ...(model.defaultContextWindowTokens === undefined &&
+    metadata.defaultContextWindowTokens !== undefined
+      ? { defaultContextWindowTokens: metadata.defaultContextWindowTokens }
+      : {}),
   };
 }
 
@@ -293,10 +421,36 @@ function parseOpenAICompatibleModels(payload: Record<string, unknown>): Readonly
   return payload.data.flatMap((value) => (isRecord(value) ? remoteModelFromRecord(value) ?? [] : []));
 }
 
+function parseModelsDevCatalog(payload: Record<string, unknown>): ModelsDevCatalog {
+  const providers: Record<string, Record<string, Record<string, unknown>>> = {};
+  for (const [providerId, providerValue] of Object.entries(payload)) {
+    if (!isRecord(providerValue) || !isRecord(providerValue.models)) continue;
+    const models: Record<string, Record<string, unknown>> = {};
+    for (const [modelId, modelValue] of Object.entries(providerValue.models)) {
+      if (isRecord(modelValue)) models[modelId] = modelValue;
+    }
+    if (Object.keys(models).length > 0) providers[providerId] = models;
+  }
+  return providers;
+}
+
+async function loadModelsDevCatalog(
+  fetchImplementation: FetchImplementation,
+): Promise<ModelsDevCatalog | undefined> {
+  try {
+    return parseModelsDevCatalog(
+      await fetchJson(fetchImplementation, "https://models.dev/api.json", {}),
+    );
+  } catch {
+    return undefined;
+  }
+}
+
 async function loadOpenAIModels(
   apiKey: string,
   fetchImplementation: FetchImplementation,
   _environment: NodeJS.ProcessEnv,
+  _modelsDev?: ModelsDevCatalog,
 ): Promise<ReadonlyArray<RemoteModel>> {
   return parseOpenAICompatibleModels(
     await fetchJson(fetchImplementation, "https://api.openai.com/v1/models", {
@@ -309,6 +463,7 @@ async function loadClaudeModels(
   apiKey: string,
   fetchImplementation: FetchImplementation,
   _environment: NodeJS.ProcessEnv,
+  modelsDev?: ModelsDevCatalog,
 ): Promise<ReadonlyArray<RemoteModel>> {
   const models: RemoteModel[] = [];
   let afterId: string | undefined;
@@ -328,13 +483,45 @@ async function loadClaudeModels(
     afterId = hasMore ? nonEmptyString(payload.last_id) : undefined;
     if (hasMore && !afterId) break;
   } while (afterId);
-  return models;
+
+  // Anthropic's list response contains the model ids, but capability metadata
+  // is returned by the per-model endpoint. Fetch it when the list did not
+  // already include the fields (the API has changed between versions).
+  return Promise.all(
+    models.map(async (model) => {
+      if (model.reasoningSupported !== undefined && model.contextWindows?.length) {
+        return mergeRemoteModelMetadata(model, modelsDevModel(modelsDev, "anthropic", model.id));
+      }
+      try {
+        const detail = await fetchJson(
+          fetchImplementation,
+          `https://api.anthropic.com/v1/models/${encodeURIComponent(model.id)}`,
+          {
+            headers: {
+              "anthropic-version": "2023-06-01",
+              "x-api-key": apiKey,
+            },
+          },
+        );
+        const enriched = remoteModelFromRecord({ ...detail, id: model.id });
+        return mergeRemoteModelMetadata(
+          enriched ? { ...model, ...enriched } : model,
+          modelsDevModel(modelsDev, "anthropic", model.id),
+        );
+      } catch {
+        // Model discovery should remain useful when one detail request is
+        // unavailable or an older Anthropic endpoint does not support it.
+        return mergeRemoteModelMetadata(model, modelsDevModel(modelsDev, "anthropic", model.id));
+      }
+    }),
+  );
 }
 
 async function loadGoogleModels(
   apiKey: string,
   fetchImplementation: FetchImplementation,
   _environment: NodeJS.ProcessEnv,
+  modelsDev?: ModelsDevCatalog,
 ): Promise<ReadonlyArray<RemoteModel>> {
   const models: RemoteModel[] = [];
   let pageToken: string | undefined;
@@ -359,18 +546,42 @@ async function loadGoogleModels(
     }
     pageToken = nonEmptyString(payload.nextPageToken);
   } while (pageToken);
-  return models;
+  return Promise.all(
+    models.map(async (model) => {
+      if (model.reasoningSupported !== undefined && model.contextWindows?.length) {
+        return mergeRemoteModelMetadata(model, modelsDevModel(modelsDev, "google", model.id));
+      }
+      try {
+        const detail = await fetchJson(
+          fetchImplementation,
+          `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model.id)}`,
+          { headers: { "x-goog-api-key": apiKey } },
+        );
+        const enriched = remoteModelFromRecord({ ...detail, id: model.id });
+        return mergeRemoteModelMetadata(
+          enriched ? { ...model, ...enriched } : model,
+          modelsDevModel(modelsDev, "google", model.id),
+        );
+      } catch {
+        return mergeRemoteModelMetadata(model, modelsDevModel(modelsDev, "google", model.id));
+      }
+    }),
+  );
 }
 
 async function loadOpenCodeModels(
   apiKey: string,
   fetchImplementation: FetchImplementation,
   _environment: NodeJS.ProcessEnv,
+  modelsDev?: ModelsDevCatalog,
 ): Promise<ReadonlyArray<RemoteModel>> {
-  return parseOpenAICompatibleModels(
+  const models = parseOpenAICompatibleModels(
     await fetchJson(fetchImplementation, "https://opencode.ai/zen/v1/models", {
       headers: { Authorization: `Bearer ${apiKey}` },
     }),
+  );
+  return models.map((model) =>
+    mergeRemoteModelMetadata(model, modelsDevModel(modelsDev, "opencode", model.id)),
   );
 }
 
@@ -523,13 +734,17 @@ export async function discoverSparkyModels(
     return apiKey ? [{ provider, apiKey }] : [];
   });
 
+  const modelsDev = configured.some(({ provider }) => provider.prefix !== "openai" && provider.prefix !== "openai-codex")
+    ? await loadModelsDevCatalog(fetchImplementation)
+    : undefined;
+
   const results = await Promise.all(
     configured.map(async ({ provider, apiKey }) => {
       try {
         const remoteModels =
           provider.prefix === "openai-codex"
             ? await codexModelLoader(environment)
-            : await provider.load(apiKey, fetchImplementation, environment);
+            : await provider.load(apiKey, fetchImplementation, environment, modelsDev);
         const seen = new Set<string>();
         const models = remoteModels.flatMap((remoteModel): ReadonlyArray<ServerProviderModel> => {
           const id = remoteModel.id.trim().replace(/^models\//u, "");
@@ -551,7 +766,7 @@ export async function discoverSparkyModels(
               ? contextWindows[0]?.tokens
               : undefined;
           const optionDescriptors = [
-            ...(supportedReasoningEfforts.length > 0
+            ...(remoteModel.reasoningSupported !== false && supportedReasoningEfforts.length > 0
               ? [
                   {
                     id: "reasoningEffort",

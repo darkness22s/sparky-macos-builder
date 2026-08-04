@@ -234,4 +234,216 @@ describe("discoverSparkyModels", () => {
     expect(result.models.map((model) => model.slug)).toEqual(["opencode/zen-test"]);
     expect(result.errors).toEqual(["OpenAI: HTTP 401"]);
   });
+
+  it("loads nested Anthropic capabilities from the per-model endpoint", async () => {
+    const requests: string[] = [];
+    const fetchImplementation = (async (input: string | URL | Request) => {
+      const url = String(input);
+      requests.push(url);
+      if (new URL(url).pathname.endsWith("/v1/models")) {
+        return jsonResponse({
+          data: [{ id: "claude-capabilities-test", display_name: "Claude Capabilities Test" }],
+          has_more: false,
+        });
+      }
+      return jsonResponse({
+        id: "claude-capabilities-test",
+        capabilities: {
+          effort: {
+            low: { supported: true },
+            high: { supported: true },
+            xhigh: { supported: true },
+            max: { supported: true },
+            default: "max",
+          },
+          context: { max_input_tokens: 200_000 },
+        },
+      });
+    }) as typeof fetch;
+
+    const result = await discoverSparkyModels(
+      { ANTHROPIC_API_KEY: "claude-secret" },
+      fetchImplementation,
+    );
+    const model = result.models.find((entry) => entry.slug === "anthropic/claude-capabilities-test");
+
+    expect(requests).toContain("https://api.anthropic.com/v1/models/claude-capabilities-test");
+    expect(model?.capabilities?.optionDescriptors).toEqual([
+      {
+        id: "reasoningEffort",
+        label: "Reasoning",
+        type: "select",
+        options: [
+          { id: "low", label: "Low" },
+          { id: "high", label: "High" },
+          { id: "xhigh", label: "Xhigh" },
+          { id: "max", label: "Max", isDefault: true },
+        ],
+        currentValue: "max",
+      },
+      {
+        id: "contextWindow",
+        label: "Context Window",
+        type: "select",
+        options: [{ id: "200k", label: "200k", isDefault: true }],
+        currentValue: "200k",
+      },
+    ]);
+  });
+
+  it("fetches Google details and enriches incomplete models from Models.dev", async () => {
+    const requests: string[] = [];
+    const fetchImplementation = (async (input: string | URL | Request, init?: RequestInit) => {
+      const url = String(input);
+      requests.push(url);
+      if (url === "https://models.dev/api.json") {
+        return jsonResponse({
+          google: {
+            models: {
+              "gemini-no-metadata": {
+                name: "Gemini No Metadata",
+                reasoning: true,
+                reasoning_options: [
+                  { type: "effort", values: ["minimal", "low", "medium", "high"] },
+                ],
+                limit: { context: 999_999 },
+              },
+            },
+          },
+          opencode: {
+            models: {
+              "zen-no-metadata": {
+                name: "Zen No Metadata",
+                reasoning: true,
+                reasoning_options: [{ type: "effort", values: ["high", "max"] }],
+                limit: { context: 262_144 },
+              },
+            },
+          },
+        });
+      }
+      if (url === "https://api.anthropic.com/v1/models?limit=1000") {
+        return jsonResponse({ data: [{ id: "claude-no-metadata" }], has_more: false });
+      }
+      if (url === "https://api.anthropic.com/v1/models/claude-no-metadata") {
+        return jsonResponse({
+          id: "claude-no-metadata",
+          capabilities: {
+            effort: {
+              low: { supported: true },
+              high: { supported: true },
+              max: { supported: true },
+              default: "high",
+            },
+          },
+          max_input_tokens: 200_000,
+        });
+      }
+      if (url.startsWith("https://generativelanguage.googleapis.com/")) {
+        if (url.endsWith("/v1beta/models/gemini-no-metadata")) {
+          expect(new Headers(init?.headers).get("x-goog-api-key")).toBe("google-secret");
+          return jsonResponse({
+            name: "models/gemini-no-metadata",
+            thinking: true,
+            inputTokenLimit: 1_048_576,
+          });
+        }
+        return jsonResponse({
+          models: [
+            {
+              name: "models/gemini-no-metadata",
+              supportedGenerationMethods: ["generateContent"],
+            },
+          ],
+        });
+      }
+      return jsonResponse({ data: [{ id: "zen-no-metadata" }] });
+    }) as typeof fetch;
+
+    const result = await discoverSparkyModels(
+      {
+        ANTHROPIC_API_KEY: "claude-secret",
+        GEMINI_API_KEY: "google-secret",
+        OPENCODE_API_KEY: "zen-secret",
+      },
+      fetchImplementation,
+    );
+
+    expect(requests).toContain(
+      "https://generativelanguage.googleapis.com/v1beta/models/gemini-no-metadata",
+    );
+    expect(requests.filter((url) => url === "https://models.dev/api.json")).toHaveLength(1);
+
+    expect(
+      result.models.find((model) => model.slug === "anthropic/claude-no-metadata")?.capabilities
+        ?.optionDescriptors?.find((descriptor) => descriptor.id === "reasoningEffort"),
+    ).toMatchObject({
+      options: [
+        { id: "low" },
+        { id: "high" },
+        { id: "max" },
+      ],
+    });
+
+    expect(
+      result.models.find((model) => model.slug === "google/gemini-no-metadata")?.capabilities
+        ?.optionDescriptors?.find((descriptor) => descriptor.id === "reasoningEffort"),
+    ).toMatchObject({
+      options: [
+        { id: "minimal" },
+        { id: "low" },
+        { id: "medium" },
+        { id: "high" },
+      ],
+    });
+    expect(
+      result.models.find((model) => model.slug === "google/gemini-no-metadata")?.capabilities
+        ?.optionDescriptors?.find((descriptor) => descriptor.id === "contextWindow"),
+    ).toMatchObject({ options: [{ id: "1048576" }] });
+
+    expect(
+      result.models.find((model) => model.slug === "opencode/zen-no-metadata")?.capabilities
+        ?.optionDescriptors?.find((descriptor) => descriptor.id === "reasoningEffort"),
+    ).toMatchObject({ options: [{ id: "high" }, { id: "max" }] });
+    expect(
+      result.models.find((model) => model.slug === "opencode/zen-no-metadata")?.capabilities
+        ?.optionDescriptors?.find((descriptor) => descriptor.id === "contextWindow"),
+    ).toMatchObject({ options: [{ id: "262144" }] });
+  });
+
+  it("keeps models when optional metadata fails and does not fabricate unsupported effort", async () => {
+    const fetchImplementation = (async (input: string | URL | Request) => {
+      const url = String(input);
+      if (url === "https://models.dev/api.json") return jsonResponse({}, 503);
+      if (url.startsWith("https://generativelanguage.googleapis.com/v1beta/models?")) {
+        return jsonResponse({
+          models: [
+            {
+              name: "models/gemini-no-thinking",
+              supportedGenerationMethods: ["generateContent"],
+              thinking: false,
+              inputTokenLimit: 32_768,
+            },
+          ],
+        });
+      }
+      return jsonResponse({ data: [{ id: "zen-without-metadata" }] });
+    }) as typeof fetch;
+
+    const result = await discoverSparkyModels(
+      { GEMINI_API_KEY: "google-secret", OPENCODE_API_KEY: "zen-secret" },
+      fetchImplementation,
+    );
+
+    expect(result.errors).toEqual([]);
+    expect(result.models.map((model) => model.slug)).toEqual([
+      "google/gemini-no-thinking",
+      "opencode/zen-without-metadata",
+    ]);
+    expect(
+      result.models
+        .find((model) => model.slug === "google/gemini-no-thinking")
+        ?.capabilities?.optionDescriptors?.some((descriptor) => descriptor.id === "reasoningEffort"),
+    ).toBe(false);
+  });
 });

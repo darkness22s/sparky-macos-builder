@@ -53,6 +53,13 @@ impl LlmProvider for GeminiProvider {
         if !options.tools.is_empty() {
             body["tools"] = gemini_tools(&options.tools);
         }
+        if let Some(effort) = options.reasoning_effort.as_deref() {
+            body["generationConfig"] = json!({
+                "thinkingConfig": {
+                    "thinkingLevel": effort.to_ascii_uppercase(),
+                },
+            });
+        }
 
         let url = format!(
             "https://generativelanguage.googleapis.com/v1beta/models/{}:generateContent?key={}",
@@ -128,6 +135,13 @@ impl LlmProvider for GeminiProvider {
         }
         if !options.tools.is_empty() {
             body["tools"] = gemini_tools(&options.tools);
+        }
+        if let Some(effort) = options.reasoning_effort.as_deref() {
+            body["generationConfig"] = json!({
+                "thinkingConfig": {
+                    "thinkingLevel": effort.to_ascii_uppercase(),
+                },
+            });
         }
 
         let url = format!(
